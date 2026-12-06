@@ -165,25 +165,25 @@ def remove_service(name):
 
 def validate(name, service_type, port, txt):
     if not isinstance(name, str) or not NAME_RE.match(name):
-        return err("Nome non valido: usa 1-63 caratteri alfanumerici, punto, trattino o underscore.")
+        return err("Invalid name: use 1-63 alphanumeric characters, dot, dash or underscore.")
     if not isinstance(service_type, str) or not TYPE_RE.match(service_type):
-        return err("Type non valido: formato _nome._tcp o _nome._udp (es. _http._tcp).")
+        return err("Invalid type: format _name._tcp or _name._udp (e.g. _http._tcp).")
     if isinstance(port, bool) or not isinstance(port, int):
         try:
             port = int(port)
         except (TypeError, ValueError):
-            return err("Porta non valida.")
+            return err("Invalid port.")
     if port < 1 or port > 65535:
-        return err("Porta fuori intervallo (1-65535).")
+        return err("Port out of range (1-65535).")
     if txt is None:
         txt = []
     if not isinstance(txt, list):
-        return err("TXT records: atteso un elenco.")
+        return err("TXT records: expected a list.")
     for t in txt:
         if not isinstance(t, str) or not t.strip():
-            return err("Ogni TXT record deve essere una stringa non vuota.")
+            return err("Each TXT record must be a non-empty string.")
         if "\n" in t or len(t) > 255:
-            return err("TXT record troppo lungo o con a capo.")
+            return err("TXT record too long or contains a newline.")
     return {"ok": True, "name": name, "type": service_type, "port": port, "txt": txt}
 
 
@@ -215,7 +215,7 @@ def ensure_avahi(status, restart=False):
         if c != 0:
             c, o = run_systemctl(["restart", UNIT])
     if c != 0:
-        return f"avahi: {verb} fallito: {o}"
+        return f"avahi: {verb} failed: {o}"
     return None
 
 
@@ -284,19 +284,19 @@ def cmd_save(args):
     state = load_state()
     for s in state["services"]:
         if s.get("type") == v["type"] and s.get("name") == v["name"]:
-            return err("Un servizio con lo stesso nome e type esiste gia'.")
+            return err("A service with the same name and type already exists.")
     path = write_service(v["name"], v["type"], v["port"], v["txt"])
     state["services"].append({"name": v["name"], "type": v["type"],
                               "port": v["port"], "txt": v["txt"], "file": path})
     save_state(state)
     note = ensure_avahi(avahi_status())
-    return ok(message=f"Servizio {v['name']} salvato.", note=note, avahi=avahi_status())
+    return ok(message=f"Service {v['name']} saved.", note=note, avahi=avahi_status())
 
 
 def cmd_remove(args):
     name = args.get("name")
     if not isinstance(name, str):
-        return err("Manca 'name'.")
+        return err("Missing 'name'.")
     state = load_state()
     for i, s in enumerate(state["services"]):
         if s.get("name") == name:
@@ -304,8 +304,8 @@ def cmd_remove(args):
             state["services"].pop(i)
             save_state(state)
             note = ensure_avahi(avahi_status())
-            return ok(message=f"Servizio {name} rimosso.", note=note, avahi=avahi_status())
-    return err("Servizio non trovato.", name=name)
+            return ok(message=f"Service {name} removed.", note=note, avahi=avahi_status())
+    return err("Service not found.", name=name)
 
 
 def cmd_settings():
@@ -316,7 +316,7 @@ def cmd_set_settings(args):
     # Imposta SOLO le chiavi passate (l'altra chiave resta com'era).
     for key in ("ipv4", "ipv6"):
         if key in args and not isinstance(args[key], bool):
-            return err(f"{key} deve essere true/false.")
+            return err(f"{key} must be true/false.")
     try:
         with open(CONF_FILE) as f:
             text = f.read()
@@ -332,7 +332,7 @@ def cmd_set_settings(args):
         f.write(text)
     # ipv4/ipv6 cambiano il binding: serve un vero restart se il daemon gira.
     note = ensure_avahi(avahi_status(), restart=True)
-    return ok(message="Impostazioni salvate.", note=note, **get_settings(), avahi=avahi_status())
+    return ok(message="Settings saved.", note=note, **get_settings(), avahi=avahi_status())
 
 
 def cmd_restore():
@@ -348,7 +348,7 @@ def cmd_restore():
         restored += 1
     save_state(state)
     note = ensure_avahi(avahi_status())
-    return ok(message=f"{restored} servizi riapplicati.", note=note, avahi=avahi_status())
+    return ok(message=f"{restored} service(s) restored.", note=note, avahi=avahi_status())
 
 
 # ===== Aggiornamenti =====
@@ -385,7 +385,7 @@ def latest_release():
     try:
         return json.loads(data), None
     except ValueError as ve:
-        return None, f"JSON non valido: {ve}"
+        return None, f"Invalid JSON: {ve}"
 
 
 def latest_asset_url(release):
@@ -434,16 +434,16 @@ def cmd_update_check():
 
 def cmd_update(args):
     if not update_repo():
-        return err("Aggiornamenti non configurati (manca l'owner/repo GitHub).")
+        return err("Updates not configured (GitHub owner/repo missing).")
     release, e = latest_release()
     if e:
-        return err(f"Letto release non riuscito: {e}")
+        return err(f"Failed to read release: {e}")
     url = latest_asset_url(release)
     if not url:
-        return err("Asset install.sh non trovato nel release.")
+        return err("install.sh asset not found in the release.")
     data, e = fetch(url, timeout=120)
     if e:
-        return err(f"Download install.sh fallito: {e}")
+        return err(f"install.sh download failed: {e}")
     tmp = os.path.join("/tmp", f"cockpit-avahi-update-{os.getpid()}.sh")
     try:
         with open(tmp, "wb") as f:
@@ -453,11 +453,11 @@ def cmd_update(args):
         tail = (p.stdout + p.stderr).strip().splitlines()
         tail = " | ".join(tail[-3:])
         if p.returncode != 0:
-            return err(f"Installer fallito (rc={p.returncode}): {tail}")
-        return ok(message=f"Aggiornato a {release.get('tag_name')}. {tail}",
+            return err(f"Installer failed (rc={p.returncode}): {tail}")
+        return ok(message=f"Updated to {release.get('tag_name')}. {tail}",
                   version=version_on_disk())
     except (OSError, subprocess.SubprocessError) as ex:
-        return err(f"Esecuzione installer fallita: {ex}")
+        return err(f"Installer execution failed: {ex}")
     finally:
         try:
             os.remove(tmp)
@@ -481,7 +481,7 @@ COMMANDS = {
 
 def main():
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
-        out(err("Uso: backend.py <list|save|remove|settings|set-settings|restore|update-check|update> [json]"))
+        out(err("Usage: backend.py <list|save|remove|settings|set-settings|restore|update-check|update> [json]"))
         return
     cmd = sys.argv[1]
     args = {}
@@ -489,10 +489,10 @@ def main():
         try:
             args = json.loads(sys.argv[2])
         except ValueError as e:
-            out(err(f"Argomenti JSON non validi: {e}"))
+            out(err(f"Invalid JSON arguments: {e}"))
             return
         if not isinstance(args, dict):
-            out(err("Argomenti: atteso un oggetto JSON."))
+            out(err("Arguments: expected a JSON object."))
             return
     handler = COMMANDS[cmd]
     try:
@@ -501,7 +501,7 @@ def main():
         else:
             out(handler(args))
     except Exception as e:  # noqa: BLE001 — l'errore e' dati, va dentro il JSON
-        out(err(f"{cmd} fallito: {e}"))
+        out(err(f"{cmd} failed: {e}"))
 
 
 if __name__ == "__main__":

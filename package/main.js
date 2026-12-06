@@ -67,10 +67,10 @@ function updateBanner() {
     if (!update || !update.available)
         return "";
     return `<div class="update-banner">
-        <span><b>Nuova versione ${esc(update.latest)} disponibile</b> <span class="muted">(installata: ${esc(update.installed)})</span></span>
+        <span><b>New version ${esc(update.latest)} available</b> <span class="muted">(installed: ${esc(update.installed)})</span></span>
         <span class="spacer"></span>
-        <button id="btn-install-update" class="btn primary" ${busy ? "disabled" : ""}>Installa</button>
-        <button id="btn-dismiss-update" class="btn" ${busy ? "disabled" : ""}>Più tardi</button>
+        <button id="btn-install-update" class="btn primary" ${busy ? "disabled" : ""}>Install</button>
+        <button id="btn-dismiss-update" class="btn" ${busy ? "disabled" : ""}>Later</button>
     </div>`;
 }
 
@@ -82,7 +82,7 @@ function header() {
     return `<header class="page-head">
         <h1>mDNS (Avahi)</h1>
         ${badge}<span class="muted">${enabled}</span>
-        <button id="btn-refresh" class="btn" ${busy ? "disabled" : ""}>Aggiorna</button>
+        <button id="btn-refresh" class="btn" ${busy ? "disabled" : ""}>Refresh</button>
     </header>`;
 }
 
@@ -103,9 +103,9 @@ function mdnsPanel() {
 
 function serviceForm() {
     return `<div class="card form-card">
-        <h3>Nuovo servizio mDNS</h3>
+        <h3>New mDNS service</h3>
         <label>Name
-            <input id="f-name" type="text" placeholder="es. Webserver" maxlength="63" />
+            <input id="f-name" type="text" placeholder="e.g. Webserver" maxlength="63" />
         </label>
         <div class="row2">
             <label>Type
@@ -114,7 +114,7 @@ function serviceForm() {
                     <option value="__custom__">custom…</option>
                 </select>
             </label>
-            <label>Porta
+            <label>Port
                 <input id="f-port" type="number" min="1" max="65535" placeholder="8080" />
             </label>
         </div>
@@ -122,29 +122,29 @@ function serviceForm() {
             Type custom
             <input id="f-type-custom" type="text" placeholder="_nome._tcp" />
         </label>
-        <label>TXT records <span class="muted">(uno per riga, key=value)</span>
+        <label>TXT records <span class="muted">(one per line, key=value)</span>
             <textarea id="f-txt" rows="3" placeholder="path=/&#10;ext=1"></textarea>
         </label>
         <div class="form-actions">
-            <button id="f-save" class="btn primary" ${busy ? "disabled" : ""}>Salva</button>
-            <button id="f-cancel" class="btn">Annulla</button>
+            <button id="f-save" class="btn primary" ${busy ? "disabled" : ""}>Save</button>
+            <button id="f-cancel" class="btn">Cancel</button>
         </div>
     </div>`;
 }
 
 function servicesTable() {
     if (!services.length)
-        return `<p class="empty">Nessun servizio mDNS definito.</p>`;
+        return `<p class="empty">No mDNS services defined.</p>`;
     const rows = services.map(s => `
         <tr>
             <td>${esc(s.name)}</td>
             <td>${esc(s.type)}</td>
             <td>${esc(s.port)}</td>
             <td class="txt">${(s.txt || []).map(esc).join(", ") || "<i>—</i>"}</td>
-            <td><button class="btn danger" data-del="${esc(s.name)}">Elimina</button></td>
+            <td><button class="btn danger" data-del="${esc(s.name)}">Remove</button></td>
         </tr>`).join("");
     return `<table class="svc-table">
-        <thead><tr><th>Name</th><th>Type</th><th>Porta</th><th>TXT</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Type</th><th>Port</th><th>TXT</th><th></th></tr></thead>
         <tbody>${rows}</tbody>
     </table>`;
 }
@@ -153,7 +153,7 @@ function settingsPanel() {
     return `<section class="panel">
         <div class="card form-card">
             <h3>avahi-daemon</h3>
-            <p class="muted">Modifica /etc/avahi/avahi-daemon.conf (sezione [server]). Il cambio richiede il riavvio di avahi, fatto automaticamente.</p>
+            <p class="muted">Edits /etc/avahi/avahi-daemon.conf ([server] section). Changing this restarts avahi (done automatically).</p>
             <label class="check">
                 <input id="s-ipv4" type="checkbox" ${settings.ipv4 ? "checked" : ""} />
                 Use IPv4
@@ -163,7 +163,7 @@ function settingsPanel() {
                 Use IPv6
             </label>
             <div class="form-actions">
-                <button id="btn-save-settings" class="btn primary" ${busy ? "disabled" : ""}>Salva</button>
+                <button id="btn-save-settings" class="btn primary" ${busy ? "disabled" : ""}>Save</button>
             </div>
         </div>
     </section>`;
@@ -232,7 +232,7 @@ async function refresh() {
         if (!st.ok) throw new Error(st.error);
         settings.ipv4 = st.ipv4;
         settings.ipv6 = st.ipv6;
-        setNotice("ok", "Dati aggiornati.");
+        setNotice("ok", "Data updated.");
     } catch (e) {
         setNotice("err", String(e.message || e));
     }
@@ -256,7 +256,7 @@ function formValue() {
 
 async function saveService() {
     const args = formValue();
-    if (!args.name) { setNotice("err", "Inserisci un nome."); render(); return; }
+    if (!args.name) { setNotice("err", "Enter a name."); render(); return; }
     setBusy(true);
     try {
         const r = await api("save", args);
@@ -272,7 +272,7 @@ async function saveService() {
 }
 
 async function removeService(name) {
-    if (!window.confirm("Eliminare il servizio mDNS " + name + "?"))
+    if (!window.confirm("Remove mDNS service " + name + "?"))
         return;
     setBusy(true);
     try {

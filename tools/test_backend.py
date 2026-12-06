@@ -65,7 +65,7 @@ def main():
         # 3) duplicate (type,name) rifiutato
         r, _ = run(state, svcs, conf, "save", json.dumps(
             {"name": "Web", "type": "_http._tcp", "port": 1}))
-        check("save-dup-rejected", not r["ok"] and "gi" in r.get("error", ""))
+        check("save-dup-rejected", not r["ok"] and "already exists" in r.get("error", ""))
 
         # 4) type invalido rifiutato
         r, _ = run(state, svcs, conf, "save", json.dumps(

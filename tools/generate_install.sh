@@ -63,7 +63,9 @@ AVAHID=avahi-daemon
 have_systemd() { command -v systemctl >/dev/null 2>&1; }
 
 if [ "$(id -u)" -ne 0 ]; then
-    echo "ERRORE: esegui come root (usa sudo)." >&2
+    echo "ERROR: must be run as root." >&2
+    echo "  Correct usage:  curl -fsSL <url> | sudo bash" >&2
+    echo "  (note: 'sudo curl ... | bash' does NOT work: sudo applies only to curl, the bash on the right of the pipe still runs as your user)" >&2
     exit 1
 fi
 
@@ -111,7 +113,7 @@ install_avahi() {
     if command -v avahi-daemon >/dev/null 2>&1 || [ -e "/lib/systemd/system/$AVAHID.service" ]; then
         return 0
     fi
-    echo "avahi-daemon non trovato: provo a installarlo..."
+    echo "avahi-daemon not found: trying to install it..."
     if command -v dnf >/dev/null 2>&1; then
         dnf install -y avahi avahi-python || true
     elif command -v yum >/dev/null 2>&1; then
@@ -130,7 +132,7 @@ do_install() {
     # Check cockpit (warning solo: la pagina funziona comunque se cockpit c'e').
     if ! (have_systemd && systemctl list-unit-files 2>/dev/null | grep -q '^cockpit\.') \
        && ! command -v cockpit >/dev/null 2>&1; then
-        echo "ATTENZIONE: cockpit non sembra installato (pagina non visibile finche' non lo e')."
+        echo "WARNING: cockpit does not seem to be installed (the page will not be visible until it is)."
     fi
 
     # Package cockpit.
@@ -147,15 +149,15 @@ do_install() {
         install -m 644 "$WORK/units/avahi-daemon.service.d/cockpit-avahi.conf" "$SYSTEMD_UNITS/avahi-daemon.service.d/"
         systemctl daemon-reload || true
         systemctl enable --now cockpit-avahi-restore || \
-            echo "ATTENZIONE: non sono riuscito ad abilitare cockpit-avahi-restore (prova: systemctl enable --now cockpit-avahi-restore)"
+            echo "WARNING: could not enable cockpit-avahi-restore (try: systemctl enable --now cockpit-avahi-restore)"
     else
-        echo "ATTENZIONE: systemd non disponibile: unit di restore non installate."
+        echo "WARNING: systemd not available: restore units not installed."
     fi
 
     echo
-    echo "=== cockpit-avahi v${VERSION} installato ==="
-    echo "Pagina:   https://localhost:9090/$PKG/   (menu System > mDNS (Avahi))"
-    echo "Servizi:  $AVAHI_SERVICES/cockpit-avahi-*.service"
+    echo "=== cockpit-avahi v${VERSION} installed ==="
+    echo "Page:     https://localhost:9090/$PKG/   (menu System > mDNS (Avahi))"
+    echo "Services: $AVAHI_SERVICES/cockpit-avahi-*.service"
     echo "Restore:  systemctl status cockpit-avahi-restore"
 }
 
@@ -170,14 +172,14 @@ do_uninstall() {
     # Solo i file nostri (prefix cockpit-avahi-): mai toccare .service altrui.
     rm -f "$AVAHI_SERVICES"/cockpit-avahi-*.service
     rm -f /etc/avahi/cockpit-avahi.json
-    echo "=== cockpit-avahi rimosso ==="
-    echo "Nota: /etc/avahi/avahi-daemon.conf e' stato lasciato com'era."
+    echo "=== cockpit-avahi removed ==="
+    echo "Note: /etc/avahi/avahi-daemon.conf has been left as it was."
 }
 
 case "$MODE" in
     install)   do_install ;;
     uninstall) do_uninstall ;;
-    *) echo "Uso: install.sh [install|uninstall]" >&2; exit 1 ;;
+    *) echo "Usage: install.sh [install|uninstall]" >&2; exit 1 ;;
 esac
 FOOTER
 

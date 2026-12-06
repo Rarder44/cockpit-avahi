@@ -21,16 +21,18 @@ Repository: <https://github.com/Rarder44/cockpit-avahi>
 ## Installation
 
 ```sh
-curl -fsSL https://github.com/Rarder44/cockpit-avahi/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/Rarder44/cockpit-avahi/releases/latest/download/install.sh | sudo bash
 ```
 
 or:
 
 ```sh
 curl -fsSL https://github.com/Rarder44/cockpit-avahi/releases/latest/download/install.sh -o install.sh
-bash install.sh            # install
-bash install.sh uninstall  # remove (leaves avahi-daemon.conf as it was)
+sudo bash install.sh                 # install
+sudo bash install.sh uninstall       # remove (leaves avahi-daemon.conf as it was)
 ```
+
+Note: `sudo` must apply to **bash**, not to `curl` — `sudo curl … | bash` does not work, because the `bash` on the right of the pipe still runs as your normal user.
 
 Locally, the self-contained installer (files embedded in base64) is generated with:
 
