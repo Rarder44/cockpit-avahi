@@ -15,9 +15,9 @@ Stato: DA FARE (bloccato sul link del repo, da dare l'utente)
 - Regenerazione di `dist/install.sh` con `-V`/`-R` reali al momento del push.
 
 ## Fatto
-- [ ] workflow
-- [ ] .gitignore
-- [ ] init + commit
+- [x] workflow
+- [x] .gitignore
+- [x] init + commit
 - [ ] push (attesa link)
 - [ ] README con URL reale
 

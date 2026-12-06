@@ -32,7 +32,4 @@ jobs:
       - name: Pubblica GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "v${{ steps.ver.outputs.version }}" \
-          --title "v${{ steps.ver.outputs.version }}" \
-          --notes "cockpit-avahi v${{ steps.ver.outputs.version }}" \
-          dist/install.sh
+        run: gh release create "v${{ steps.ver.outputs.version }}" --title "v${{ steps.ver.outputs.version }}" --notes "cockpit-avahi v${{ steps.ver.outputs.version }}" dist/install.sh
