@@ -1,6 +1,6 @@
 # 33 — autore commit "Luca" → Rarder44
 
-Data: 2026-02 — stato: IN CORSO
+Data: 2026-02 — stato: COMPLETATO
 
 ## Problema
 Tutti i 45 commit del repo hanno autore/committer `Luca

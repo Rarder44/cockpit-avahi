@@ -1,1 +1,1 @@
-33-git-author-luca-to-rarder44 (in corso)
+(nessuna — issue 33 completata: autore commit corretto in tutta la storia)
