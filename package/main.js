@@ -14,7 +14,7 @@ const COMMON_TYPES = [
 
 let services = [];
 let avahi = { running: false, enabled: false };
-let settings = { ipv4: true, ipv6: true };
+let settings = { ipv4: true, ipv6: true, wide_area: false };
 let tab = "mdns";
 let formOpen = false;
 let busy = false;
@@ -174,7 +174,7 @@ function settingsPanel() {
     return `<section class="panel">
         <div class="card form-card">
             <h3>avahi-daemon</h3>
-            <p class="muted">Edits /etc/avahi/avahi-daemon.conf ([server] section). Changing this restarts avahi (done automatically).</p>
+            <p class="muted">Edits /etc/avahi/avahi-daemon.conf ([server] and [publish] sections). Changing this restarts avahi (done automatically).</p>
             <label class="check">
                 <input id="s-ipv4" type="checkbox" ${settings.ipv4 ? "checked" : ""} />
                 Use IPv4
@@ -182,6 +182,10 @@ function settingsPanel() {
             <label class="check">
                 <input id="s-ipv6" type="checkbox" ${settings.ipv6 ? "checked" : ""} />
                 Use IPv6
+            </label>
+            <label class="check">
+                <input id="s-wide" type="checkbox" ${settings.wide_area ? "checked" : ""} />
+                Enable wide area (publish in wide area domains, not just .local)
             </label>
             <div class="form-actions">
                 <button id="btn-save-settings" class="btn primary" ${busy ? "disabled" : ""}>Save</button>
@@ -257,6 +261,7 @@ async function refresh() {
         if (!st.ok) throw new Error(st.error);
         settings.ipv4 = st.ipv4;
         settings.ipv6 = st.ipv6;
+        settings.wide_area = st.wide_area;
         setNotice("ok", "Data updated.");
     } catch (e) {
         setNotice("err", String(e.message || e));
@@ -334,6 +339,7 @@ async function saveSettingsCmd() {
     const args = {
         ipv4: document.getElementById("s-ipv4").checked,
         ipv6: document.getElementById("s-ipv6").checked,
+        wide_area: document.getElementById("s-wide").checked,
     };
     setBusy(true);
     try {
@@ -341,6 +347,7 @@ async function saveSettingsCmd() {
         if (!r.ok) throw new Error(r.error);
         settings.ipv4 = r.ipv4;
         settings.ipv6 = r.ipv6;
+        settings.wide_area = r.wide_area;
         setNotice(r.note ? "err" : "ok", r.note || r.message);
         await reloadLists();
     } catch (e) {

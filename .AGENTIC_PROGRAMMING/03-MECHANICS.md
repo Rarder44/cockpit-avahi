@@ -40,6 +40,10 @@
   pubblica; issue 22). UI: ⚠ con tooltip nella tabella.
 - Conf: `/etc/avahi/avahi-daemon.conf` [server] `use-ipv4=`/`use-ipv6=`
   (default implicito: yes). Modifica riga-per-riga, preserva il resto.
+  - [publish] `enable-wide-area=` (default implicito: NO, issue 27 —
+    abilita la pubblicazione in domini wide area, non solo .local):
+    stesso modello — lettura `parse_wide_area` (ultima riga attiva vince),
+    scrittura `set_conf_wide_area` (forma pulita senza spazi in [publish]).
   - Chiavi: avahi moderno legge SOLO `use-ipvN` (verificato in
     avahi-daemon/main.c); `enable-ipvN` e' il nome legacy (< 0.7) ed e' FATAL
     sui daemon attuali (chiave sconosciuta → crash, NON ignorata). Se la

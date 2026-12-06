@@ -1,1 +1,1 @@
-# 25 — Source of truth = i file avahi (hosts + .service), stato JSON abolito
+# 26 — Più nomi per IP: collisione PTR inverso, --no-reverse (decidere A/B/C)

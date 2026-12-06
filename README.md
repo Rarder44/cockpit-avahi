@@ -11,7 +11,7 @@ Repository: <https://github.com/Rarder44/cockpit-avahi>
     - **name + IP, no type** → publishes the `name.domain → IP` mapping (static host record in `/etc/avahi/hosts`), e.g. to expose a device that doesn't speak mDNS.
     - **Domain** (default `local`) is user-editable: `test` + `corp` → `test.corp`. If avahi refuses to publish (name already used on the network, "Local name collision"), a ⚠ shows up next to the entry in the table (tooltip with the journal reason).
     - **name + type** → a `.service` mDNS service; with **IP as well** it pins the name to that address.
-  - **Settings** tab: edit avahi settings — currently **Use IPv4** and **Use IPv6** (`enable-ipv4`/`enable-ipv6` in `/etc/avahi/avahi-daemon.conf`).
+  - **Settings** tab: edit avahi settings — **Use IPv4** / **Use IPv6** (`use-ipv4`/`use-ipv6` in the [server] section) and **Enable wide area** (`enable-wide-area` in the [publish] section, default off) in `/etc/avahi/avahi-daemon.conf`.
 - Each entry with a type is written as a `.service` file in `/etc/avahi/services/` (the addon only ever creates/removes files prefixed with `cockpit-avahi-*`: other people's `.service` files are never touched). IP mappings are one exact line per entry in `/etc/avahi/hosts`; other lines in that file are never touched.
 - **The files are the state**: there is no separate state file — the table shows exactly what is in `/etc/avahi/hosts` (one `IP name` line per entry) and the addon's `.service` files (type/port/TXT), and save/remove edit those files directly. Anything you put in `/etc/avahi/hosts` by hand shows up in the table and gets published by avahi.
 
@@ -81,7 +81,7 @@ bash tools/generate_install.sh -V 5 -R owner/repo   # with version/repo injected
 
 1. Open `https://localhost:9090/cockpit-avahi/` (menu **System > mDNS (Avahi)**).
 2. In the **mDNS** tab, add entries: name (max 63 chars, e.g. `WebServer`), optional IP address, optional type (e.g. `_http._tcp`); when a type is set, port (required) and TXT records (one per line, `key=value`) become enabled. An entry needs at least an IP address or a type — avahi has no way to publish a bare name, and there is nowhere to store one (the files are the state).
-3. In the **Settings** tab, tick **Use IPv4** / **Use IPv6** and save: the config file is updated and avahi is restarted (only if the daemon is running).
+3. In the **Settings** tab, tick **Use IPv4** / **Use IPv6** / **Enable wide area** and save: the config file is updated and avahi is restarted (only if the daemon is running).
 4. Verify from the terminal with `avahi-browse _http._tcp` or `avahi-resolve -n <name>.<domain>`.
 
 ## Files created

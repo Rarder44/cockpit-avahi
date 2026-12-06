@@ -11,8 +11,8 @@ Comandi:
     save       '{"name","ip","type","port","txt":[]}'
                    ip e type opzionali (ma almeno uno); type => port obbligatorio
     remove     '{"name": "..."}'
-    settings                               legge use-ipv4/6 da avahi-daemon.conf
-    set-settings '{"ipv4": bool, "ipv6": bool}'
+    settings                               legge use-ipv4/6 + enable-wide-area
+    set-settings '{"ipv4": bool, "ipv6": bool, "wide_area": bool}'
     restore                    no-op (i file sono lo stato) + best-effort ensure_avahi
     update-check               confronta VERSION con l'ultimo release GitHub
     update                     scarica e esegue l'install.sh dell'ultimo release
@@ -68,6 +68,7 @@ TYPE_RE = re.compile(r"^_[a-z0-9-]+\._(tcp|udp)$")
 CONF_KEY_LOOSE = {   # writer: deve trovare ANCHE le righe rotte (con spazi)
     "ipv4": re.compile(r"^[ \t]*(?:use|enable)-ipv4[ \t]*="),
     "ipv6": re.compile(r"^[ \t]*(?:use|enable)-ipv6[ \t]*="),
+    "wide_area": re.compile(r"^[ \t]*enable-wide-area[ \t]*="),
 }
 
 
@@ -405,14 +406,28 @@ def parse_conf_bool(text, which):
     return True
 
 
+def parse_wide_area(text):
+    # [publish] enable-wide-area: ultima riga ATTIVA vince (commenti
+    # ignorati, stessa semantica di parse_conf_bool), default = no
+    # (avahi-daemon.conf man page). issue 27.
+    val = False
+    for line in text.splitlines():
+        v = _avahi_bool(line, "enable-wide-area")
+        if v is not None:
+            val = v
+    return val
+
+
 def get_settings():
     try:
         with open(CONF_FILE) as f:
             text = f.read()
     except OSError:
-        return {"ipv4": True, "ipv6": True, "file_missing": True}
+        return {"ipv4": True, "ipv6": True, "wide_area": False,
+                "file_missing": True}
     return {"ipv4": parse_conf_bool(text, "ipv4"),
             "ipv6": parse_conf_bool(text, "ipv6"),
+            "wide_area": parse_wide_area(text),
             "file_missing": False}
 
 
@@ -443,6 +458,33 @@ def set_conf_bool(text, which, value):
                 lines.insert(i + 1, val)
                 return "\n".join(lines) + "\n"
         lines += ["", "[server]", val]
+    return "\n".join(lines) + "\n"
+
+
+def set_conf_wide_area(text, value):
+    # Stesse regole di set_conf_bool (forma pulita SENZA spazi — issue 19),
+    # ma la chiave e' [publish] enable-wide-area (issue 27).
+    val = f"enable-wide-area={'yes' if value else 'no'}"
+    lines = text.splitlines()
+    rx = CONF_KEY_LOOSE["wide_area"]
+    replaced = False
+    for i, line in enumerate(lines):
+        if not rx.match(line):
+            continue
+        key = line.partition("=")[0]
+        if not replaced:
+            lines[i] = val
+            replaced = True
+        elif key != key.rstrip(" \t"):
+            # riga duplicata ROTTA (spazio prima di '='): ripulita.
+            lines[i] = f"enable-wide-area={line.partition('=')[2].strip()}"
+    if not replaced:
+        # Nessuna riga attiva: appendi dentro (o crea) la sezione [publish].
+        for i, line in enumerate(lines):
+            if line.strip() == "[publish]":
+                lines.insert(i + 1, val)
+                return "\n".join(lines) + "\n"
+        lines += ["", "[publish]", val]
     return "\n".join(lines) + "\n"
 
 
@@ -524,8 +566,8 @@ def cmd_settings():
 
 
 def cmd_set_settings(args):
-    # Imposta SOLO le chiavi passate (l'altra chiave resta com'era).
-    for key in ("ipv4", "ipv6"):
+    # Imposta SOLO le chiavi passate (le altre restano com'erano).
+    for key in ("ipv4", "ipv6", "wide_area"):
         if key in args and not isinstance(args[key], bool):
             return err(f"{key} must be true/false.")
     try:
@@ -539,9 +581,12 @@ def cmd_set_settings(args):
         text = set_conf_bool(text, "ipv4", args["ipv4"])
     if "ipv6" in args:
         text = set_conf_bool(text, "ipv6", args["ipv6"])
+    if "wide_area" in args:
+        text = set_conf_wide_area(text, args["wide_area"])
     with open(CONF_FILE, "w") as f:
         f.write(text)
-    # ipv4/ipv6 cambiano il binding: serve un vero restart se il daemon gira.
+    # ipv4/ipv6 cambiano il binding, wide-area la policy di publish:
+    # serve un vero restart se il daemon gira.
     note = ensure_avahi(avahi_status(), restart=True)
     return ok(message="Settings saved.", note=note, **get_settings(), avahi=avahi_status())
 

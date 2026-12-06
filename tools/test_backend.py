@@ -289,6 +289,27 @@ def main():
         check("setsettings-heal", "use-ipv4=yes" in text and "use-ipv6=yes" in text
               and "use-ipv4 =" not in text and "use-ipv6 =" not in text, text)
 
+        # 8f) enable-wide-area ([publish], issue 27): default = no; set
+        # scrive la riga pulita in [publish]; ultima riga attiva vince.
+        r, _ = run(state, svcs, conf, "settings")
+        check("settings-widearea-default", r["ok"] and r["wide_area"] is False, str(r))
+        r, _ = run(state, svcs, conf, "set-settings", json.dumps({"wide_area": True}))
+        check("setsettings-widearea",
+              r["ok"] and r["wide_area"] is True
+              and r["ipv4"] is True and r["ipv6"] is True, str(r))
+        text = open(conf).read()
+        check("setsettings-widearea-line",
+              "[publish]\nenable-wide-area=yes" in text, text)
+        with open(conf, "w") as f:
+            f.write("[server]\n"
+                    "use-ipv4=yes\n"
+                    "[publish]\n"
+                    "enable-wide-area=no\n"
+                    "enable-wide-area=yes\n")
+        r, _ = run(state, svcs, conf, "settings")
+        check("settings-widearea-priority",
+              r["ok"] and r["wide_area"] is True, str(r))
+
         # 9) issue 25: restore è no-op (i file sono lo stato): file
         # cancellato a mano NON viene ri-scritto; solo ensure_avahi.
         run(state, svcs, conf, "save", json.dumps({"name": "Ssh", "type": "_ssh._tcp", "port": 22}))
