@@ -13,7 +13,7 @@ Repository: <https://github.com/Rarder44/cockpit-avahi>
     - **name + type** → a `.service` mDNS service; with **IP as well** it pins the name to that address.
   - **Settings** tab: edit avahi settings — currently **Use IPv4** and **Use IPv6** (`enable-ipv4`/`enable-ipv6` in `/etc/avahi/avahi-daemon.conf`).
 - Each entry with a type is written as a `.service` file in `/etc/avahi/services/` (the addon only ever creates/removes files prefixed with `cockpit-avahi-*`: other people's `.service` files are never touched). IP mappings are one exact line per entry in `/etc/avahi/hosts`; other lines in that file are never touched.
-- **Automatic restore**: every `avahi-daemon` restart (via systemd, hot or at boot) re-applies the `.service` files from the state in `/etc/avahi/cockpit-avahi.json`, so the definitions are never lost even if something rewrites the directory.
+- **The files are the state**: there is no separate state file — the table shows exactly what is in `/etc/avahi/hosts` (one `IP name` line per entry) and the addon's `.service` files (type/port/TXT), and save/remove edit those files directly. Anything you put in `/etc/avahi/hosts` by hand shows up in the table and gets published by avahi.
 
 ## Requirements
 
@@ -80,7 +80,7 @@ bash tools/generate_install.sh -V 5 -R owner/repo   # with version/repo injected
 ## Usage
 
 1. Open `https://localhost:9090/cockpit-avahi/` (menu **System > mDNS (Avahi)**).
-2. In the **mDNS** tab, add entries: name (max 63 chars, e.g. `WebServer`), optional IP address, optional type (e.g. `_http._tcp`); when a type is set, port (required) and TXT records (one per line, `key=value`) become enabled. A name-only entry is kept as a placeholder: it publishes nothing until you add an IP and/or a type to it (avahi has no way to publish a bare name).
+2. In the **mDNS** tab, add entries: name (max 63 chars, e.g. `WebServer`), optional IP address, optional type (e.g. `_http._tcp`); when a type is set, port (required) and TXT records (one per line, `key=value`) become enabled. An entry needs at least an IP address or a type — avahi has no way to publish a bare name, and there is nowhere to store one (the files are the state).
 3. In the **Settings** tab, tick **Use IPv4** / **Use IPv6** and save: the config file is updated and avahi is restarted (only if the daemon is running).
 4. Verify from the terminal with `avahi-browse _http._tcp` or `avahi-resolve -n <name>.<domain>`.
 
@@ -95,7 +95,7 @@ bash tools/generate_install.sh -V 5 -R owner/repo   # with version/repo injected
 | `/etc/systemd/system/avahi-daemon.service.d/cockpit-avahi.conf` | drop-in: `ExecStartPost` = restore after every avahi start |
 | `/etc/avahi/services/cockpit-avahi-<name>.service` | the mDNS services (one per definition that has a type) |
 | `/etc/avahi/hosts` (our lines only) | `name.domain → IP` static mappings |
-| `/etc/avahi/cockpit-avahi.json` | state: entry list (name, ip, type, port, txt) + file mapping |
+| (no state file) | the table is parsed from `/etc/avahi/hosts` + the `cockpit-avahi-*.service` files themselves (since v26; older versions wrote `/etc/avahi/cockpit-avahi.json`, now ignored) |
 
 ## Fonts
 The page is self-contained: it bundles the Red Hat fonts (RedHatText /

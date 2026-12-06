@@ -10,38 +10,34 @@
 3. `main.js` al close fa `JSON.parse(stdout)` e ri-renderizza.
 
 ## File di avahi
-- Entry = **nome + (IP e/o type)** — il nome è la chiave UNICA (stesso nome
-  salvato di nuovo = aggiornamento in place; issue 20). IP e type sono ENTRAMBI
-  opzionali: un entry name-only è un segnaposto che non pubblica nulla finché
-  non gli si aggiunge IP e/o type (avahi non sa pubblicare un nome nudo;
-  issue 21).
-- `.service` (`/etc/avahi/services/cockpit-avahi-<slug>.service`, solo prefix
-  nostri; slug = nome COMPLETO name.domain, `<name>` nel file = nome corto) —
-  esiste **solo se l'entry ha un type** — avahi non sa pubblicare un
-  servizio senza type. Il daemon watcha questa dir con inotify (main.c) →
-  hot reload senza restart.
-- **`/etc/avahi/hosts`** — mappature statiche `name.domain → IP` (man
-  avahi.hosts(5), formato riga `IP nome [nome...]`). Righe no­stre = ESATTO
-  `"<ip> <name.domain>"` (da state, idempotente: riga cancellata a mano →
-  ri-aggiunta). Le righe/commenti altrui nel file NON si toccano mai. SIGHUP
-  → `reload_config()` → `static_hosts_load()` (main.c): `systemctl reload`
-  ricarica anche i hosts, nessun restart.
-- **Nome completo = name.domain** (issue 23): il campo Domain è
-  user-editable (default `local`); è la chiave unica (upsert) e il nome
-  pubblicato. Migrazione v24→v25 in `load_state` (entry senza `domain` →
-  split alla prima punto, else domain=local) + DEDUP per nome completo
-  (issue 24: v24 poteva avere "test" E "test.local" → entrambi migravano a
-  test.local, righe duplicate in tabella; si fondono, primo valore
-  non-nullo vince). LA TABELLA LEGGE LO STATO JSON, non il file hosts (che
-  è generato dallo stato: le righe manuali in /etc/avahi/hosts non appaiono
-  in UI; le righe nostre non più in stato vengono rimosse a ogni sync). Orphan: `rewrite_all_services`
-  rimuove i `.service` nostri (prefix) non più nello stato — mai file altrui.
+- **Source of truth = i FILE avahi** (issue 25, da v26):
+  - `/etc/avahi/hosts` = i nomi→IP (riga `IP nome`, avahi.hosts(5); il
+    reader tollera anche `nome IP` e più nomi per riga).
+  - `/etc/avahi/services/cockpit-avahi-<slug>.service` = type/port/txt
+    (solo prefix nostri; slug = nome COMPLETO name.domain; `<name>` nel
+    file = nome COMPLETO — pre-v25 faceva già così; i file della v25 con
+    `<name>` corto vengono ricostruiti dal filename alla lettura, finché
+    non ri-salvati). Esiste solo se l'entry ha un type.
+  `list` = UNION dei due (join per nome completo, ordine: righe hosts poi
+  .service). Cosa c'è nei file = cosa si vede in tabella = cosa pubblica
+  avahi: niente stato parallelo, niente migrazioni, niente dedup.
+  `/etc/avahi/cockpit-avahi.json` (stato delle versioni ≤v25) NON viene
+  più letto né scritto: i file esistenti restano lì, ignoti e innocui.
+  Le righe altrui in hosts restano intatte (e VEDUTE: sono entry legittime
+  per avahi); i .service altrui (senza prefix) non sono MAI né toccati né
+  mostrati. Entry name-only: rifiutati al save ("at least an IP address or
+  a type") — senza IP né type non c'è nulla da scrivere su disco.
+  (Il "segnaposto" delle versioni ≤v25 viveva solo nello stato json, issue
+  21; il modello file lo rende impossibile.)
+- `save` = upsert: riga hosts per nome (vecchia riga con quel nome via,
+  nuova `IP nome` in fondo, solo se IP) + .service scritto/rimosso. `remove`
+  = rimuove riga + file (idempotente). Il daemon watcha services/ con
+  inotify e SIGHUP → `static_hosts_load()` (main.c): reload basta, nessun
+  restart.
 - **Errori publish visibili**: `list` legge `journalctl -u avahi-daemon
   --lines 2000` e riporta per nome l'ultima riga `Static host name X: ...`
   (es. "Local name collision" = nome già occupato in rete, avahi non
   pubblica; issue 22). UI: ⚠ con tooltip nella tabella.
-- Stato source-of-truth: `/etc/avahi/cockpit-avahi.json` =
-  `{"services":[{name, domain, ip|null, type|null, port|null, txt, file|null}]}`.
 - Conf: `/etc/avahi/avahi-daemon.conf` [server] `use-ipv4=`/`use-ipv6=`
   (default implicito: yes). Modifica riga-per-riga, preserva il resto.
   - Chiavi: avahi moderno legge SOLO `use-ipvN` (verificato in
@@ -67,15 +63,15 @@
     [server]. Non tocca i commenti.
 
 ## Restore
-- DUE livelli (issue 18 — mai chiamare systemctl DENTRO l'avvio di avahi stesso):
-  - `restore-files.sh` → `backend.py restore-files`: SOLO riscrittura file dallo
-    stato, zero systemctl. Usato come ExecStartPost drop-in di avahi-daemon
-    (ogni (ri)start di avahi via systemd). Prima (v17 e prima) l'ExecStartPost
-    era `restore.sh` completo → `ensure_avahi` → `systemctl` sullo stesso unit
-    ancora in "activating" → ri-entrata systemd, restart fallito, avahi fermo.
-  - `restore.sh` → `backend.py restore`: riscrive i file + `ensure_avahi`
-    (reload/restart se attivo, start se spento; best effort). Usato dall'unit
-    oneshot al boot (After=avahi-daemon) e da install.sh.
+- Issue 25: i file SONO lo stato → `restore`/`restore-files` NON riscrivono
+  più nulla. Restano DUE comandi (issue 18 — mai chiamare systemctl DENTRO
+  l'avvio di avahi stesso):
+  - `restore-files` (ExecStartPost drop-in di avahi-daemon, ogni (ri)start
+    via systemd): no-op puro, zero systemctl (ri-entrare systemctl sullo
+    stesso unit in "activating" = restart fallito, issue 17/18).
+  - `restore` (unit oneshot al boot After=avahi-daemon + install.sh):
+    no-op file + `ensure_avahi` (reload/restart se attivo, start se
+    spento; best effort).
 
 ## Auto-update
 - Versione installata = costante `VERSION` in backend.py, iniettata nello zip

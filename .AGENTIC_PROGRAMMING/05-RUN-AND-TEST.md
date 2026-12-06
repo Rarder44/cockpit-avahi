@@ -5,7 +5,7 @@ Il backend si testa senza toccare il sistema reale:
 ```
 python3 tools/test_backend.py          # test sandbox, nessun systemd
 ```
-I test usano env override (AVAHI_COCKPIT_STATE / _SERVICES_DIR / _CONF /
+I test usano env override (AVAHI_COCKPIT_HOSTS / _SERVICES_DIR / _CONF /
 _NO_SYSTEMCTL) puntando a una dir temporanea.
 
 ## Test dopo una modifica

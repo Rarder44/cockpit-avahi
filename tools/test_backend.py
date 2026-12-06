@@ -18,8 +18,9 @@ HOSTS = None  # percorso /etc/avahi/hosts in sandbox (lo imposta main())
 
 
 def run(state, services_dir, conf, *extra, env_extra=None):
+    # NB: 'state' è un vestigio della firma vecchia (stato json abolito,
+    # issue 25): i dati sono in HOSTS + services_dir.
     env = dict(os.environ,
-               AVAHI_COCKPIT_STATE=state,
                AVAHI_COCKPIT_SERVICES_DIR=services_dir,
                AVAHI_COCKPIT_CONF=conf,
                AVAHI_COCKPIT_NO_SYSTEMCTL="1")
@@ -63,7 +64,7 @@ def main():
         check("save-file", os.path.exists(fname))
         content = open(fname).read() if os.path.exists(fname) else ""
         check("save-file-xml", "_http._tcp" in content and "<port>8080</port>" in content
-              and "<txt-record>a=b</txt-record>" in content and "<name>Web</name>" in content)
+              and "<txt-record>a=b</txt-record>" in content and "<name>Web.local</name>" in content)
         r, _ = run(state, svcs, conf, "list")
         check("save-list", r["ok"] and len(r["services"]) == 1 and r["services"][0]["name"] == "Web.local"
               and r["services"][0]["domain"] == "local" and r["services"][0].get("error") is None)
@@ -134,19 +135,14 @@ def main():
         check("hosts-line-removed", "printer.local" not in htext, htext)
         check("remove-service-gone", not os.path.exists(os.path.join(svcs, "cockpit-avahi-printer-local.service")))
 
-        # 6g) name-only = segnaposto: si salva, non pubblica nulla (issue 21)
+        # 6g) issue 25: name-only = rifiutato (i file sono lo stato: senza
+        # IP né type non c'è nulla da scrivere su disco).
         r, _ = run(state, svcs, conf, "save", json.dumps({"name": "A"}))
-        check("save-nameonly-ok", r["ok"], str(r))
+        check("save-nameonly-rejected", not r["ok"], str(r))
         check("save-nameonly-no-service",
-              not os.path.exists(os.path.join(svcs, "cockpit-avahi-A.service")))
-        hosts_before = open(HOSTS).read()
-        r, _ = run(state, svcs, conf, "list")
-        a = [s for s in r["services"] if s["name"] == "A.local"][0]
-        check("save-nameonly-list",
-              a["ip"] is None and a["type"] is None and a["port"] is None, str(r))
-        check("save-nameonly-hosts-untouched", open(HOSTS).read() == hosts_before)
-        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "A.local"}))
-        check("save-nameonly-remove", r["ok"], str(r))
+              not os.path.exists(os.path.join(svcs, "cockpit-avahi-A-local.service")))
+        check("save-nameonly-no-hosts", not os.path.exists(HOSTS)
+              or "A.local" not in open(HOSTS).read())
 
         # 6h) validazione: ip male / type senza port / port+txt senza type
         r, _ = run(state, svcs, conf, "save", json.dumps({"name": "A", "ip": "999.1.1.1"}))
@@ -173,7 +169,7 @@ def main():
         dfile = os.path.join(svcs, "cockpit-avahi-test-corp.service")
         check("domain-service-file", os.path.exists(dfile))
         check("domain-service-xml", os.path.exists(dfile)
-              and "<name>test</name>" in open(dfile).read())
+              and "<name>test.corp</name>" in open(dfile).read())
         r, _ = run(state, svcs, conf, "list")
         tc = [s for s in r["services"] if s["name"] == "test.corp"]
         check("domain-list", len(tc) == 1 and tc[0]["domain"] == "corp", str(r))
@@ -185,43 +181,48 @@ def main():
         r, _ = run(state, svcs, conf, "save", json.dumps({"name": "x", "domain": "bad_domain"}))
         check("domain-baddomain", not r["ok"], str(r))
 
-        # 6j) issue 23: migrazione stato v24 (entry senza "domain")
-        with open(state, "w") as f:
-            json.dump({"services": [
-                {"name": "printer.local", "ip": "10.1.1.1", "type": None, "port": None, "txt": []},
-                {"name": "nas", "ip": None, "type": None, "port": None, "txt": []},
-            ]}, f)
+        # 6j) issue 25: scenario esatto dell'utente — hosts editato a mano
+        # con 4 righe (una per dominio diverso) → list mostra TUTTE e 4,
+        # con gli IP giusti. Niente stato json.
+        with open(HOSTS, "w") as f:
+            f.write("192.168.1.50 testavahi.local\n"
+                    "192.168.1.240 test.local.local\n"
+                    "192.168.1.240 test.local\n"
+                    "192.168.1.240 ha.local\n")
         r, _ = run(state, svcs, conf, "list")
-        names = {s["name"]: s.get("domain") for s in r["services"]}
-        check("migrate-state",
-              names == {"printer.local": "local", "nas.local": "local"}, str(r))
-        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "printer.local"}))
-        check("migrate-remove", r["ok"])
-        run(state, svcs, conf, "remove", json.dumps({"name": "nas.local"}))
-
-        # 6j-bis) issue 24: migrazione che genera DOPPIO nome completo
-        # (v24: "test" con IP + "test.local" solo-nome → entrambi test.local)
-        # deve produrre UNA sola entry fusa (vince il primo IP non-nullo).
-        with open(state, "w") as f:
-            json.dump({"services": [
-                {"name": "test", "ip": "1.2.3.4", "type": None, "port": None, "txt": []},
-                {"name": "test.local", "ip": None, "type": None, "port": None, "txt": []},
-            ]}, f)
-        r, _ = run(state, svcs, conf, "list")
-        dup = [s for s in r["services"] if s["name"] == "test.local"]
-        check("migrate-dedup-one", len(dup) == 1, str(r))
-        check("migrate-dedup-ip", len(dup) == 1 and dup[0]["ip"] == "1.2.3.4", str(r))
+        names = {s["name"]: s["ip"] for s in r["services"]}
+        check("hosts-scenario",
+              names == {"testavahi.local": "192.168.1.50",
+                        "test.local.local": "192.168.1.240",
+                        "test.local": "192.168.1.240",
+                        "ha.local": "192.168.1.240"}, str(r))
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "ha.local"}))
+        check("hosts-scenario-remove", r["ok"] and "ha.local" not in open(HOSTS).read())
+        run(state, svcs, conf, "remove", json.dumps({"name": "testavahi.local"}))
+        run(state, svcs, conf, "remove", json.dumps({"name": "test.local.local"}))
         run(state, svcs, conf, "remove", json.dumps({"name": "test.local"}))
+        # remove di nome inesistente → errore
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "ghost.local"}))
+        check("hosts-scenario-remove-missing", not r["ok"], str(r))
 
-        # 6k) issue 23: orphan .service nostro (vecchio filename) → rimosso
-        # da restore-files; file altrui intatti.
-        orphan = os.path.join(svcs, "cockpit-avahi-old-name.service")
+        # 6k) .service VECCHIO (v25, <name> corto) → nome completo
+        # ricostruito dal filename ("-" → "."); file altrui (senza prefix)
+        # ignorati. Issue 25.
+        legacy = os.path.join(svcs, "cockpit-avahi-Leg-local.service")
+        open(legacy, "w").write("<service-group><name>Leg</name><service>"
+                                "<type>_http._tcp</type><port>8081</port>"
+                                "</service></service-group>\n")
         foreign = os.path.join(svcs, "foreign.service")
-        open(orphan, "w").write("<service>vecchio</service>")
         open(foreign, "w").write("<service>altrui</service>")
-        r, _ = run(state, svcs, conf, "restore-files")
-        check("orphan-removed", r["ok"] and not os.path.exists(orphan), str(r))
-        check("orphan-foreign-kept", os.path.exists(foreign))
+        r, _ = run(state, svcs, conf, "list")
+        leg = [s for s in r["services"] if s["name"] == "Leg.local"]
+        check("legacy-service-list",
+              len(leg) == 1 and leg[0]["type"] == "_http._tcp" and leg[0]["port"] == 8081,
+              str(r))
+        check("foreign-service-hidden",
+              all(s["name"] != "foreign" for s in r["services"]), str(r))
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "Leg.local"}))
+        check("legacy-service-remove", r["ok"] and not os.path.exists(legacy), str(r))
         os.remove(foreign)
 
         # 7) settings: default quando righe assenti = yes
@@ -288,17 +289,17 @@ def main():
         check("setsettings-heal", "use-ipv4=yes" in text and "use-ipv6=yes" in text
               and "use-ipv4 =" not in text and "use-ipv6 =" not in text, text)
 
-        # 9) restore riscrive file cancellato
+        # 9) issue 25: restore è no-op (i file sono lo stato): file
+        # cancellato a mano NON viene ri-scritto; solo ensure_avahi.
         run(state, svcs, conf, "save", json.dumps({"name": "Ssh", "type": "_ssh._tcp", "port": 22}))
-        os.remove(os.path.join(svcs, "cockpit-avahi-Ssh-local.service"))
-        # 9a) restore-files (ExecStartPost di avahi, issue 18): stesso riscrivo,
-        # MA senza ensure_avahi → in sandbox: ok e nessun campo "avahi"/note.
+        ssh = os.path.join(svcs, "cockpit-avahi-Ssh-local.service")
+        os.remove(ssh)
         r, _ = run(state, svcs, conf, "restore-files")
         check("restore-files-ok", r["ok"] and "avahi" not in r and r.get("note") is None, str(r))
-        check("restore-files-file", os.path.exists(os.path.join(svcs, "cockpit-avahi-Ssh-local.service")))
+        check("restore-files-no-rewrite", not os.path.exists(ssh))
         r, _ = run(state, svcs, conf, "restore")
-        check("restore-ok", r["ok"] and r.get("message", "").startswith("1"), str(r))
-        check("restore-file", os.path.exists(os.path.join(svcs, "cockpit-avahi-Ssh-local.service")))
+        check("restore-ok", r["ok"], str(r))
+        check("restore-no-rewrite", not os.path.exists(ssh))
 
         # 10) auto-update: API release finta (file://) + install.sh finto
         marker = os.path.join(d, "marker_updated")
