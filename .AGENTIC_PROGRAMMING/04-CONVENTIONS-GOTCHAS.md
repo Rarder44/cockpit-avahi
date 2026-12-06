@@ -55,3 +55,13 @@
   run: "Unrecognized named-value: 'GITHUB_REPOSITORY'"). Fuori dai `${{ }}`
   è una env var normale: usare `${GITHUB_REPOSITORY}` (o
   `${{ github.repository }}` dentro).
+- **Workflow release.yml — il bump legge LAST dall'API, NON dai tag** (issue 30):
+  il curl anonimo a `api.github.com` può tornare VUOTO (rate limit 60 req/h per
+  IP runner) senza che lo step fallisca (`|| true`) → `LAST=""` → `NEW=1` →
+  `gh release create v1` = collisione con il tag v1 antico (run v30).
+  Difesa: lo step usa `gh api` AUTENTICATO (GH_TOKEN=CI_PAT, 5000 req/h) con
+  retry 3 e un GUARD che fa `exit 1` se LAST resta vuoto — un'API in errore
+  fallisce la pipeline INVECE DI pubblicare v1. Se cambi il blocco, aggiorna
+  anche lo specchietto in `tools/test_release_skip.sh`.
+- `gh release create` NON usa `--clobber`: se il tag esiste, fallisce. È il
+  comportamento voluto (freno contro doppi release); non "aggiustarlo".

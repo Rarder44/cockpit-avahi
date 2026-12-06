@@ -19,10 +19,22 @@ jobs:
 
       - name: Bump versione (ultimo release + 1)
         id: ver
+        # API AUTENTICATA (stesso CI_PAT dello step publish): il curl anonimo
+        # ha 60 req/h per IP runner e la risposta vuota e' il modo in cui
+        # GitHub la comunica → LAST="" → NEW=1 → create v1 = collisione (run
+        # v30, issue 30). Autenticata = 5000 req/h + retry + guard: se
+        # anche cosi' l'API non risponde, lo step FALLISCE (niente v1 a caso).
+        env:
+          GH_TOKEN: ${{ secrets.CI_PAT }}
         run: |
-          LAST=$(curl -fsSL -H 'Accept: application/vnd.github+json' \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=1" \
-            2>/dev/null | grep -m1 -o '"tag_name": *"[^"]*"' | grep -o '[0-9]\+' | head -1 || true)
+          LAST=""
+          for i in 1 2 3; do
+            LAST=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=1" \
+              --jq '.[0].tag_name // empty' 2>/dev/null | grep -o '[0-9]\+' | head -1 || true)
+            [ -n "$LAST" ] && break
+            sleep 5
+          done
+          [ -n "$LAST" ] || { echo "FALLITO: impossibile leggere l'ultimo release dall'API GitHub (3 tentativi). Niente release: meglio fallire che pubblicare v1." >&2; exit 1; }
           NEW=$(( ${LAST:-0} + 1 ))
           # Skip se rispetto all'ultimo release tag non e' cambiato NIENTE
           # del contenuto spedito (package/ + units/): commit solo docs/issues

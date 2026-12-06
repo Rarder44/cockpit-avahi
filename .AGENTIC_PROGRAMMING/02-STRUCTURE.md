@@ -21,7 +21,7 @@ Repo GitHub: https://github.com/Rarder44/cockpit-avahi · Token auth: `.creds/gi
 | `dist/install.sh` | Installer PURO (stabile tra release: cambia solo la riga VERSION/REPO): scarica lo zip della stessa release da GitHub e lo installa. Generato da tools/generate_install.sh |
 | `dist/cockpit-avahi-v<ver>.zip` | Tutti i file installabili (package/*, units/*) con backend.py iniettato; anche per l'installazione manuale (README). Generato da tools/generate_install.sh |
 | `tools/generate_install.sh` | Genera dist/install.sh + dist/cockpit-avahi-v<ver>.zip (staging + iniezione VERSION/UPDATE_REPO in backend.py + python3 -m zipfile). Opzioni `-V <ver>` e `-R <owner/repo>` |
-| `.github/workflows/release.yml` | Su push su main: bump versione (ultimo tag+1), rigenera install.sh + zip con -V/-R, pubblica GitHub Release con entrambi gli asset |
+| `.github/workflows/release.yml` | Su push su main: bump versione (ultimo RELEASE +1, da `gh api` autenticato con retry 3 + guard), rigenera install.sh + zip con -V/-R, pubblica GitHub Release con entrambi gli asset |
 | `tools/test_backend.py` | Test piccolo di backend.py (save/list/remove/set-settings/restore/restore-files/update-check/update) su sandbox locale |
 | `tools/test_install.sh` | Verifica: contenuto zip byte-identico a package/ + units/ (backend.py iniettato), install.sh stabile tra versioni (differenza solo VERSION/REPO), sintassi ok |
 | `tools/gh_secret.py` | Imposta il secret Actions `CI_PAT` (cifra con pynacl `crypto_box_seal` + base64; usare venv /tmp/ghsec_venv con pynacl; key_id come STRINGA) |
