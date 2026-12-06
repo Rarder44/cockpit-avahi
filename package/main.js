@@ -116,9 +116,14 @@ function serviceForm() {
         COMMON_TYPES.map(t => `<option value="${t}">${t}</option>`).join("");
     return `<div class="card form-card">
         <h3>New mDNS service</h3>
-        <label>Name
-            <input id="f-name" type="text" placeholder="e.g. Webserver" maxlength="63" />
-        </label>
+        <div class="row2">
+            <label>Name
+                <input id="f-name" type="text" placeholder="e.g. Webserver" maxlength="63" />
+            </label>
+            <label>Domain <span class="muted">(default: local)</span>
+                <input id="f-domain" type="text" placeholder="local" value="local" maxlength="253" />
+            </label>
+        </div>
         <label>IP address <span class="muted">(optional — empty: this machine)</span>
             <input id="f-ip" type="text" placeholder="e.g. 192.168.1.50" />
         </label>
@@ -152,7 +157,7 @@ function servicesTable() {
         return `<p class="empty">No mDNS services defined.</p>`;
     const rows = services.map(s => `
         <tr>
-            <td>${esc(s.name)}</td>
+            <td>${s.error ? `<span title="${esc(s.error)}" style="color:#c0392b">&#9888; </span>` : ""}${esc(s.name)}</td>
             <td>${s.ip ? esc(s.ip) : "<i>—</i>"}</td>
             <td>${s.type ? esc(s.type) : "<i>—</i>"}</td>
             <td>${s.port != null ? esc(s.port) : "<i>—</i>"}</td>
@@ -282,6 +287,7 @@ function formValue() {
         : [];
     return {
         name: document.getElementById("f-name").value.trim(),
+        domain: document.getElementById("f-domain").value.trim() || "local",
         ip: document.getElementById("f-ip").value.trim() || null,
         type,
         port: type && portRaw !== "" ? parseInt(portRaw, 10) : null,

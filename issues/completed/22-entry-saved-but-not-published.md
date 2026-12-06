@@ -66,6 +66,17 @@ sudo systemctl reload avahi-daemon
 ## Interpretazione
 - Retest manuale OK, plugin KO → diff dei file (backend ha scritto male).
 - Retest manuale KO → config del daemon (punto 1) o journal.
+- Journal: "Static host name X: ... failure: Local name collision" → avahi
+  RIFIUTA il nome (già occupato in rete da un altro device).
 
 ## Esito
-(da compilare con i log)
+COMPLETATO (diagnosi). Il log della VM (.telegram/20261206-200538/log.txt)
+dava la risposta: il journal di avahi mostrava
+`Static host name test.local: avahi_server_add_address failure: Local name
+collision` (e lo stesso per test.local.local): un ALTRO device in rete
+annuncia già quel nome → avahi non lo pubblica. Non era un bug del plugin:
+il retest manuale `testavahi.local` aveva funzionato proprio perché quel
+nome era libero. Per trovare chi occupa il nome: `avahi-resolve -n test.local`.
+Risolto lato UX con issue 23: errori publish visibili in tabella (⚠ + tooltip
+con la riga di journal) e campo Domain user-editable (niente append .local
+automatico).

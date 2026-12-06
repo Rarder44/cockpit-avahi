@@ -8,7 +8,8 @@ Repository: <https://github.com/Rarder44/cockpit-avahi>
 
 - **"mDNS (Avahi)" page** in the Cockpit System menu:
   - **mDNS** tab: list of published mDNS entries, with a form to add new ones (name, optional IP address, optional type such as `_http._tcp`; port and TXT records only when a type is set) and remove them.
-    - **name + IP, no type** → publishes the `name.local → IP` mapping (static host record in `/etc/avahi/hosts`), e.g. to expose a device that doesn't speak mDNS.
+    - **name + IP, no type** → publishes the `name.domain → IP` mapping (static host record in `/etc/avahi/hosts`), e.g. to expose a device that doesn't speak mDNS.
+    - **Domain** (default `local`) is user-editable: `test` + `corp` → `test.corp`. If avahi refuses to publish (name already used on the network, "Local name collision"), a ⚠ shows up next to the entry in the table (tooltip with the journal reason).
     - **name + type** → a `.service` mDNS service; with **IP as well** it pins the name to that address.
   - **Settings** tab: edit avahi settings — currently **Use IPv4** and **Use IPv6** (`enable-ipv4`/`enable-ipv6` in `/etc/avahi/avahi-daemon.conf`).
 - Each entry with a type is written as a `.service` file in `/etc/avahi/services/` (the addon only ever creates/removes files prefixed with `cockpit-avahi-*`: other people's `.service` files are never touched). IP mappings are one exact line per entry in `/etc/avahi/hosts`; other lines in that file are never touched.
@@ -81,7 +82,7 @@ bash tools/generate_install.sh -V 5 -R owner/repo   # with version/repo injected
 1. Open `https://localhost:9090/cockpit-avahi/` (menu **System > mDNS (Avahi)**).
 2. In the **mDNS** tab, add entries: name (max 63 chars, e.g. `WebServer`), optional IP address, optional type (e.g. `_http._tcp`); when a type is set, port (required) and TXT records (one per line, `key=value`) become enabled. A name-only entry is kept as a placeholder: it publishes nothing until you add an IP and/or a type to it (avahi has no way to publish a bare name).
 3. In the **Settings** tab, tick **Use IPv4** / **Use IPv6** and save: the config file is updated and avahi is restarted (only if the daemon is running).
-4. Verify from the terminal with `avahi-browse _http._tcp` or `avahi-resolve -n <name>.local`.
+4. Verify from the terminal with `avahi-browse _http._tcp` or `avahi-resolve -n <name>.<domain>`.
 
 ## Files created
 
@@ -93,7 +94,7 @@ bash tools/generate_install.sh -V 5 -R owner/repo   # with version/repo injected
 | `/etc/systemd/system/cockpit-avahi-restore.service` | oneshot restore service (at boot) |
 | `/etc/systemd/system/avahi-daemon.service.d/cockpit-avahi.conf` | drop-in: `ExecStartPost` = restore after every avahi start |
 | `/etc/avahi/services/cockpit-avahi-<name>.service` | the mDNS services (one per definition that has a type) |
-| `/etc/avahi/hosts` (our lines only) | `name.local → IP` static mappings |
+| `/etc/avahi/hosts` (our lines only) | `name.domain → IP` static mappings |
 | `/etc/avahi/cockpit-avahi.json` | state: entry list (name, ip, type, port, txt) + file mapping |
 
 ## Fonts

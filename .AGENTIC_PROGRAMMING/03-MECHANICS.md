@@ -16,17 +16,27 @@
   non gli si aggiunge IP e/o type (avahi non sa pubblicare un nome nudo;
   issue 21).
 - `.service` (`/etc/avahi/services/cockpit-avahi-<slug>.service`, solo prefix
-  nostri) esiste **solo se l'entry ha un type** — avahi non sa pubblicare un
+  nostri; slug = nome COMPLETO name.domain, `<name>` nel file = nome corto) —
+  esiste **solo se l'entry ha un type** — avahi non sa pubblicare un
   servizio senza type. Il daemon watcha questa dir con inotify (main.c) →
   hot reload senza restart.
-- **`/etc/avahi/hosts`** — mappature statiche `name.local → IP` (man
+- **`/etc/avahi/hosts`** — mappature statiche `name.domain → IP` (man
   avahi.hosts(5), formato riga `IP nome [nome...]`). Righe no­stre = ESATTO
-  `"<ip> <name>.local"` (da state, idempotente: riga cancellata a mano →
+  `"<ip> <name.domain>"` (da state, idempotente: riga cancellata a mano →
   ri-aggiunta). Le righe/commenti altrui nel file NON si toccano mai. SIGHUP
   → `reload_config()` → `static_hosts_load()` (main.c): `systemctl reload`
   ricarica anche i hosts, nessun restart.
+- **Nome completo = name.domain** (issue 23): il campo Domain è
+  user-editable (default `local`); è la chiave unica (upsert) e il nome
+  pubblicato. Migrazione v24→v25 in `load_state` (entry senza `domain` →
+  split alla prima punto, else domain=local). Orphan: `rewrite_all_services`
+  rimuove i `.service` nostri (prefix) non più nello stato — mai file altrui.
+- **Errori publish visibili**: `list` legge `journalctl -u avahi-daemon
+  --lines 2000` e riporta per nome l'ultima riga `Static host name X: ...`
+  (es. "Local name collision" = nome già occupato in rete, avahi non
+  pubblica; issue 22). UI: ⚠ con tooltip nella tabella.
 - Stato source-of-truth: `/etc/avahi/cockpit-avahi.json` =
-  `{"services":[{name, ip|null, type|null, port|null, txt, file|null}]}`.
+  `{"services":[{name, domain, ip|null, type|null, port|null, txt, file|null}]}`.
 - Conf: `/etc/avahi/avahi-daemon.conf` [server] `use-ipv4=`/`use-ipv6=`
   (default implicito: yes). Modifica riga-per-riga, preserva il resto.
   - Chiavi: avahi moderno legge SOLO `use-ipvN` (verificato in

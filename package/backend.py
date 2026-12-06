@@ -53,7 +53,9 @@ UNIT = "avahi-daemon"
 VERSION = "dev"
 UPDATE_REPO = ""
 
-NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,63}$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$")
+DOMAIN_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+                       r"(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 TYPE_RE = re.compile(r"^_[a-z0-9-]+\._(tcp|udp)$")
 # Sintassi [server] di avahi-daemon.conf — ESATTA, da fonti avahi (issue 17/19):
 # ini-file-parser.c: trim SOLO " \t" a sinistra della riga; chiave = testo fino
@@ -119,10 +121,35 @@ def load_state():
             data = json.load(f)
         services = data.get("services")
         if isinstance(services, list):
-            return {"services": services}
+            return {"services": migrate_state(services)}
     except (OSError, ValueError):
         pass
     return {"services": []}
+
+
+def migrate_state(services):
+    # v25: gli entry v24 non hanno "domain" (il plugin appendeva .local da
+    # solo). Ri-deriviamo: split alla prima punto ("test.local" →
+    # name=test domain=local; "test" → domain=local). Issue 23.
+    for s in services:
+        if not isinstance(s, dict) or "domain" in s:
+            continue
+        name = s.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        if "." in name:
+            short, dom = name.split(".", 1)
+            if short:
+                s["name"], s["domain"] = short, dom
+                continue
+        s["domain"] = "local"
+    return services
+
+
+def full_name(entry):
+    # Nome completo pubblicato = name.domain (issue 23: niente .local
+    # automatico, il dominio lo sceglie l'utente, default local).
+    return f"{entry['name']}.{entry.get('domain') or 'local'}"
 
 
 def save_state(state):
@@ -156,13 +183,13 @@ def service_xml(name, service_type, port, txt):
     return "\n".join(lines)
 
 
-def file_path(name):
-    return os.path.join(SERVICES_DIR, slug(name))
+def file_path(full):
+    return os.path.join(SERVICES_DIR, slug(full))
 
 
-def write_service(name, service_type, port, txt):
+def write_service(full, name, service_type, port, txt):
     # Write atomico: file temporaneo nella stessa dir, poi rename.
-    path = file_path(name)
+    path = file_path(full)
     os.makedirs(SERVICES_DIR, exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
@@ -171,9 +198,9 @@ def write_service(name, service_type, port, txt):
     return path
 
 
-def remove_service(name):
+def remove_service(full):
     # Rimuovi solo file con il nostro prefix: mai toccare .service altrui.
-    path = file_path(name)
+    path = file_path(full)
     if path.startswith(SERVICES_DIR + os.sep) and os.path.basename(path).startswith(FILE_PREFIX):
         try:
             os.remove(path)
@@ -185,28 +212,30 @@ def remove_service(name):
 def sync_entry_files(entry):
     # Allinea il .service all'entry: type presente → scrivi, assente →
     # rimuovi il file (anche se l'entry ha un IP: .service senza type
-    # non esiste in avahi).
+    # non esiste in avahi). <name> nel file è il nome CORTO (instance
+    # name mDNS), il filename usa il nome completo.
+    full = full_name(entry)
     if entry.get("type"):
-        entry["file"] = write_service(entry["name"], entry["type"],
+        entry["file"] = write_service(full, entry["name"], entry["type"],
                                       entry["port"], entry.get("txt") or [])
     else:
         entry["file"] = None
-        remove_service(entry["name"])
+        remove_service(full)
 
 
 # ===== /etc/avahi/hosts (mappature name -> IP) =====
 
 
-def hosts_line(ip, name):
-    # Forma esatta che scriviamo: "IP nome.local" (man avahi.hosts(5)).
-    return f"{ip} {name}.local"
+def hosts_line(ip, full):
+    # Forma esatta che scriviamo: "IP nome.domain" (man avahi.hosts(5)).
+    return f"{ip} {full}"
 
 
 def sync_hosts(state, extra_old_lines=None):
     # Riscrive SOLO le righe nostre (testo esatto, derivato dallo stato)
     # e non tocca il resto del file (commenti, righe manuali dell'utente).
     # Idempotente: riga nostra mancante (cancellata a mano) → ri-aggiunta.
-    target = [hosts_line(s["ip"], s["name"]) for s in state["services"]
+    target = [hosts_line(s["ip"], full_name(s)) for s in state["services"]
               if isinstance(s, dict) and s.get("ip")]
     target = [t.strip() for t in target]
     to_remove = set(target)
@@ -234,14 +263,21 @@ def sync_hosts(state, extra_old_lines=None):
 # ===== Validazione =====
 
 
-def validate_entry(name, ip, service_type, port, txt):
-    # Entry = nome + (ip e/o type). Avahi non sa pubblicare una .service
-    # senza type né una riga hosts senza IP: senza type l'unica cosa
-    # pubblicabile è la riga hosts name.local -> IP (man avahi.hosts(5)).
-    # Entry name-only = segnaposto salvato nello stato, non pubblica
-    # nulla finché non gli si aggiunge IP e/o type (issue 21).
+def validate_entry(name, domain, ip, service_type, port, txt):
+    # Entry = nome + dominio + (ip e/o type). Avahi non sa pubblicare una
+    # .service senza type né una riga hosts senza IP: senza type l'unica
+    # cosa pubblicabile è la riga hosts name.domain -> IP (man avahi.hosts(5)).
+    # Entry name-only = segnaposto salvato nello stato, non pubblica nulla
+    # finché non gli si aggiunge IP e/o type (issue 21).
     if not isinstance(name, str) or not NAME_RE.match(name):
-        return err("Invalid name: use 1-63 alphanumeric characters, dot, dash or underscore.")
+        return err("Invalid name: 1-63 characters, alphanumeric, dash or underscore "
+                   "(no dots: the domain has its own field).")
+    if domain is None or not isinstance(domain, str):
+        domain = "local"
+    domain = domain.strip().lower()
+    if not DOMAIN_RE.match(domain) or len(domain) > 253:
+        return err("Invalid domain: letters, digits, dashes and dots only "
+                   "(e.g. local, corp, example.net). Empty = local.")
     if ip is not None:
         if not isinstance(ip, str):
             return err("IP address must be a string.")
@@ -260,7 +296,8 @@ def validate_entry(name, ip, service_type, port, txt):
         # senza IP l'entry è un segnaposto (issue 21).
         if port not in (None, "") or (txt or []):
             return err("Port and TXT records need a type.")
-        return {"ok": True, "name": name, "ip": ip, "type": None, "port": None, "txt": []}
+        return {"ok": True, "name": name, "domain": domain, "ip": ip,
+                "type": None, "port": None, "txt": []}
     if not isinstance(service_type, str) or not TYPE_RE.match(service_type):
         return err("Invalid type: format _name._tcp or _name._udp (e.g. _http._tcp).")
     try:
@@ -278,7 +315,8 @@ def validate_entry(name, ip, service_type, port, txt):
             return err("Each TXT record must be a non-empty string.")
         if "\n" in t or len(t) > 255:
             return err("TXT record too long or contains a newline.")
-    return {"ok": True, "name": name, "ip": ip, "type": service_type, "port": port, "txt": txt}
+    return {"ok": True, "name": name, "domain": domain, "ip": ip,
+            "type": service_type, "port": port, "txt": txt}
 
 
 # ===== Avahi (systemctl) =====
@@ -380,50 +418,80 @@ def set_conf_bool(text, which, value):
 # ===== Comandi =====
 
 
+def journal_pub_errors(fulls):
+    # Ultima riga per hostname statico dal journal di avahi: rende visibili
+    # i fallimenti di pubblicazione (es. "Local name collision", issue 22)
+    # nella tabella. journalctl assente/errore → {} (non bloccante).
+    if not fulls or NO_SYSTEMCTL:
+        return {}
+    try:
+        p = subprocess.run(["journalctl", "-u", UNIT, "-q", "--no-pager",
+                            "--lines", "2000"],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if p.returncode != 0:
+        return {}
+    wanted = set(fulls)
+    last = {}
+    for line in p.stdout.splitlines():
+        m = re.match(r"^.*Static host name (\S+): (.*)$", line)
+        if m and m.group(1) in wanted:
+            last[m.group(1)] = m.group(2)
+    return last
+
+
 def cmd_list():
     state = load_state()
-    services = [{"name": s.get("name"), "ip": s.get("ip"), "type": s.get("type"),
+    entries = [s for s in state["services"] if isinstance(s, dict) and s.get("name")]
+    pub_errors = journal_pub_errors([full_name(s) for s in entries])
+    services = [{"name": full_name(s), "domain": s.get("domain") or "local",
+                 "ip": s.get("ip"), "type": s.get("type"),
                  "port": s.get("port"), "txt": s.get("txt") or [],
-                 "file": s.get("file") or slug(s.get("name", ""))}
-                for s in state["services"] if isinstance(s, dict) and s.get("name")]
+                 "error": pub_errors.get(full_name(s)),
+                 "file": s.get("file") or slug(full_name(s))}
+                for s in entries]
     return ok(services=services, avahi=avahi_status())
 
 
 def cmd_save(args):
-    v = validate_entry(args.get("name"), args.get("ip"), args.get("type"),
-                       args.get("port"), args.get("txt"))
+    v = validate_entry(args.get("name"), args.get("domain"), args.get("ip"),
+                       args.get("type"), args.get("port"), args.get("txt"))
     if not v["ok"]:
         return err(v["error"])
     state = load_state()
-    # name = chiave unica: stesso nome = aggiornamento in place.
-    old = next((s for s in state["services"] if s.get("name") == v["name"]), None)
-    old_line = hosts_line(old["ip"], old["name"]) if old and old.get("ip") else None
-    entry = old if old is not None else None
-    if entry is None:
-        entry = {"name": v["name"], "ip": v["ip"], "type": v["type"],
-                 "port": v["port"], "txt": v["txt"], "file": None}
+    # Nome completo (name.domain) = chiave unica: stesso nome = aggiornamento
+    # in place.
+    full = f"{v['name']}.{v['domain']}"
+    old = next((s for s in state["services"] if full_name(s) == full), None)
+    old_line = hosts_line(old["ip"], full) if old and old.get("ip") else None
+    if old is None:
+        entry = {"name": v["name"], "domain": v["domain"], "ip": v["ip"],
+                 "type": v["type"], "port": v["port"], "txt": v["txt"], "file": None}
         state["services"].append(entry)
     else:
-        entry.update(ip=v["ip"], type=v["type"], port=v["port"], txt=v["txt"])
+        entry = old
+        entry.update(name=v["name"], domain=v["domain"], ip=v["ip"],
+                     type=v["type"], port=v["port"], txt=v["txt"])
     sync_entry_files(entry)
-    new_line = hosts_line(v["ip"], v["name"]) if v["ip"] else None
+    new_line = hosts_line(v["ip"], full) if v["ip"] else None
     sync_hosts(state, extra_old_lines=[l for l in (old_line, new_line) if l]
               if old_line else None)
     save_state(state)
     note = ensure_avahi(avahi_status())
-    return ok(message=f"Service {v['name']} saved.", note=note, avahi=avahi_status())
+    return ok(message=f"Service {full} saved.", note=note, avahi=avahi_status())
 
 
 def cmd_remove(args):
-    name = args.get("name")
+    name = args.get("name")   # nome COMPLETO (name.domain)
     if not isinstance(name, str):
         return err("Missing 'name'.")
     state = load_state()
     for i, s in enumerate(state["services"]):
-        if s.get("name") == name:
+        if full_name(s) == name:
             if s.get("type"):
                 remove_service(name)
-            old_line = hosts_line(s["ip"], s["name"]) if s.get("ip") else None
+            old_line = hosts_line(s["ip"], name) if s.get("ip") else None
             state["services"].pop(i)
             save_state(state)
             sync_hosts(state, extra_old_lines=[old_line] if old_line else None)
@@ -461,20 +529,38 @@ def cmd_set_settings(args):
 
 def rewrite_all_services(state):
     # Riscrive tutti i .service + sync hosts dallo stato (idempotente).
-    # Ritorna il conteggio dei .service.
+    # Ritorna il conteggio dei .service. Pulisce anche gli orphan nostri.
     restored = 0
+    expected = set()
     for s in state["services"]:
         name, t = s.get("name"), s.get("type")
         if not name:
             continue
         if t and "port" in s:
-            path = write_service(name, t, s["port"], s.get("txt") or [])
+            path = write_service(full_name(s), name, t, s["port"], s.get("txt") or [])
             s["file"] = path
+            expected.add(os.path.basename(path))
             restored += 1
         else:
             s["file"] = None
+    cleanup_orphans(expected)
     sync_hosts(state)
     return restored
+
+
+def cleanup_orphans(expected):
+    # Rimuove i .service NOSTRI (prefix) non più corrispondenti allo stato
+    # (es. filename vecchio dopo un rename). Mai file altrui.
+    try:
+        files = os.listdir(SERVICES_DIR)
+    except OSError:
+        return
+    for f in files:
+        if f.startswith(FILE_PREFIX) and f.endswith(".service") and f not in expected:
+            try:
+                os.remove(os.path.join(SERVICES_DIR, f))
+            except OSError:
+                pass
 
 
 def cmd_restore():

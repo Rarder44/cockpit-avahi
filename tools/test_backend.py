@@ -59,20 +59,21 @@ def main():
         r, _ = run(state, svcs, conf, "save", json.dumps(
             {"name": "Web", "type": "_http._tcp", "port": 8080, "txt": ["a=b", "path=/"]}))
         check("save-ok", r["ok"], str(r))
-        fname = os.path.join(svcs, "cockpit-avahi-Web.service")
+        fname = os.path.join(svcs, "cockpit-avahi-Web-local.service")
         check("save-file", os.path.exists(fname))
         content = open(fname).read() if os.path.exists(fname) else ""
         check("save-file-xml", "_http._tcp" in content and "<port>8080</port>" in content
-              and "<txt-record>a=b</txt-record>" in content)
+              and "<txt-record>a=b</txt-record>" in content and "<name>Web</name>" in content)
         r, _ = run(state, svcs, conf, "list")
-        check("save-list", r["ok"] and len(r["services"]) == 1 and r["services"][0]["name"] == "Web")
+        check("save-list", r["ok"] and len(r["services"]) == 1 and r["services"][0]["name"] == "Web.local"
+              and r["services"][0]["domain"] == "local" and r["services"][0].get("error") is None)
 
         # 3) stesso nome salvato di nuovo = aggiornamento in place
         r, _ = run(state, svcs, conf, "save", json.dumps(
             {"name": "Web", "type": "_http._tcp", "port": 1}))
         check("save-update-ok", r["ok"], str(r))
         r, _ = run(state, svcs, conf, "list")
-        webs = [s for s in r["services"] if s["name"] == "Web"]
+        webs = [s for s in r["services"] if s["name"] == "Web.local"]
         check("save-update-one-entry", len(webs) == 1 and webs[0]["port"] == 1, str(r))
         check("save-update-file", "<port>1</port>" in open(fname).read())
 
@@ -85,8 +86,8 @@ def main():
             {"name": "X", "type": "_x._tcp", "port": 99999}))
         check("save-badport", not r["ok"])
 
-        # 6) remove
-        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "Web"}))
+        # 6) remove (con nome completo)
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "Web.local"}))
         check("remove-ok", r["ok"])
         check("remove-file", not os.path.exists(fname))
         r, _ = run(state, svcs, conf, "list")
@@ -100,13 +101,13 @@ def main():
         check("iponly-hosts-line", "192.168.1.50 printer.local" in open(HOSTS).read(),
               open(HOSTS).read() if os.path.exists(HOSTS) else "no hosts file")
         r, _ = run(state, svcs, conf, "list")
-        s0 = [s for s in r["services"] if s["name"] == "printer"][0]
+        s0 = [s for s in r["services"] if s["name"] == "printer.local"][0]
         check("iponly-list", s0["ip"] == "192.168.1.50" and s0["type"] is None, str(r))
 
         # 6c) save con SOLO type (nessun ip): .service, hosts non creato/intatto
         r, _ = run(state, svcs, conf, "save", json.dumps({"name": "Web2", "type": "_http._tcp", "port": 80}))
         check("typeonly-ok", r["ok"], str(r))
-        check("typeonly-service", os.path.exists(os.path.join(svcs, "cockpit-avahi-Web2.service")))
+        check("typeonly-service", os.path.exists(os.path.join(svcs, "cockpit-avahi-Web2-local.service")))
         check("typeonly-hosts-untouched",
               open(HOSTS).read() == "192.168.1.50 printer.local\n", open(HOSTS).read())
 
@@ -114,7 +115,7 @@ def main():
         r, _ = run(state, svcs, conf, "save", json.dumps(
             {"name": "printer", "ip": "192.168.1.50", "type": "_ipp._tcp", "port": 631}))
         check("both-ok", r["ok"], str(r))
-        check("both-service", os.path.exists(os.path.join(svcs, "cockpit-avahi-printer.service")))
+        check("both-service", os.path.exists(os.path.join(svcs, "cockpit-avahi-printer-local.service")))
         check("both-hosts", "192.168.1.50 printer.local" in open(HOSTS).read(), open(HOSTS).read())
 
         # 6e) aggiornamento: cambio ip → vecchia riga via, nuova presente
@@ -127,11 +128,11 @@ def main():
         # 6f) righe altrui in /etc/avahi/hosts non si toccano; remove pulisce la riga
         with open(HOSTS, "a") as f:
             f.write("192.168.1.99 other.local\n")
-        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "printer"}))
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "printer.local"}))
         htext = open(HOSTS).read()
         check("hosts-foreign-kept", "192.168.1.99 other.local" in htext, htext)
         check("hosts-line-removed", "printer.local" not in htext, htext)
-        check("remove-service-gone", not os.path.exists(os.path.join(svcs, "cockpit-avahi-printer.service")))
+        check("remove-service-gone", not os.path.exists(os.path.join(svcs, "cockpit-avahi-printer-local.service")))
 
         # 6g) name-only = segnaposto: si salva, non pubblica nulla (issue 21)
         r, _ = run(state, svcs, conf, "save", json.dumps({"name": "A"}))
@@ -140,11 +141,11 @@ def main():
               not os.path.exists(os.path.join(svcs, "cockpit-avahi-A.service")))
         hosts_before = open(HOSTS).read()
         r, _ = run(state, svcs, conf, "list")
-        a = [s for s in r["services"] if s["name"] == "A"][0]
+        a = [s for s in r["services"] if s["name"] == "A.local"][0]
         check("save-nameonly-list",
               a["ip"] is None and a["type"] is None and a["port"] is None, str(r))
         check("save-nameonly-hosts-untouched", open(HOSTS).read() == hosts_before)
-        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "A"}))
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "A.local"}))
         check("save-nameonly-remove", r["ok"], str(r))
 
         # 6h) validazione: ip male / type senza port / port+txt senza type
@@ -157,8 +158,57 @@ def main():
         check("save-port-no-type", not r["ok"], str(r))
         r, _ = run(state, svcs, conf, "save", json.dumps({"name": "B", "ip": "::1"}))
         check("save-ipv6-ok", r["ok"], str(r))
-        run(state, svcs, conf, "remove", json.dumps({"name": "B"}))
-        run(state, svcs, conf, "remove", json.dumps({"name": "Web2"}))
+        run(state, svcs, conf, "remove", json.dumps({"name": "B.local"}))
+        run(state, svcs, conf, "remove", json.dumps({"name": "Web2.local"}))
+
+        # 6i) issue 23: campo Domain — nome completo = name.domain
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "test", "domain": "corp", "ip": "1.2.3.4"}))
+        check("domain-ok", r["ok"], str(r))
+        htext = open(HOSTS).read()
+        check("domain-hosts-line", "1.2.3.4 test.corp" in htext, htext)
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "test", "domain": "corp", "ip": "1.2.3.4",
+             "type": "_http._tcp", "port": 80}))
+        dfile = os.path.join(svcs, "cockpit-avahi-test-corp.service")
+        check("domain-service-file", os.path.exists(dfile))
+        check("domain-service-xml", os.path.exists(dfile)
+              and "<name>test</name>" in open(dfile).read())
+        r, _ = run(state, svcs, conf, "list")
+        tc = [s for s in r["services"] if s["name"] == "test.corp"]
+        check("domain-list", len(tc) == 1 and tc[0]["domain"] == "corp", str(r))
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "test.corp"}))
+        check("domain-remove", r["ok"] and "test.corp" not in open(HOSTS).read())
+        # validazioni: nome con punto rifiutato, dominio con underscore rifiutato
+        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "a.b"}))
+        check("domain-badname", not r["ok"], str(r))
+        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "x", "domain": "bad_domain"}))
+        check("domain-baddomain", not r["ok"], str(r))
+
+        # 6j) issue 23: migrazione stato v24 (entry senza "domain")
+        with open(state, "w") as f:
+            json.dump({"services": [
+                {"name": "printer.local", "ip": "10.1.1.1", "type": None, "port": None, "txt": []},
+                {"name": "nas", "ip": None, "type": None, "port": None, "txt": []},
+            ]}, f)
+        r, _ = run(state, svcs, conf, "list")
+        names = {s["name"]: s.get("domain") for s in r["services"]}
+        check("migrate-state",
+              names == {"printer.local": "local", "nas.local": "local"}, str(r))
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "printer.local"}))
+        check("migrate-remove", r["ok"])
+        run(state, svcs, conf, "remove", json.dumps({"name": "nas.local"}))
+
+        # 6k) issue 23: orphan .service nostro (vecchio filename) → rimosso
+        # da restore-files; file altrui intatti.
+        orphan = os.path.join(svcs, "cockpit-avahi-old-name.service")
+        foreign = os.path.join(svcs, "foreign.service")
+        open(orphan, "w").write("<service>vecchio</service>")
+        open(foreign, "w").write("<service>altrui</service>")
+        r, _ = run(state, svcs, conf, "restore-files")
+        check("orphan-removed", r["ok"] and not os.path.exists(orphan), str(r))
+        check("orphan-foreign-kept", os.path.exists(foreign))
+        os.remove(foreign)
 
         # 7) settings: default quando righe assenti = yes
         r, _ = run(state, svcs, conf, "settings")
@@ -226,15 +276,15 @@ def main():
 
         # 9) restore riscrive file cancellato
         run(state, svcs, conf, "save", json.dumps({"name": "Ssh", "type": "_ssh._tcp", "port": 22}))
-        os.remove(os.path.join(svcs, "cockpit-avahi-Ssh.service"))
+        os.remove(os.path.join(svcs, "cockpit-avahi-Ssh-local.service"))
         # 9a) restore-files (ExecStartPost di avahi, issue 18): stesso riscrivo,
         # MA senza ensure_avahi → in sandbox: ok e nessun campo "avahi"/note.
         r, _ = run(state, svcs, conf, "restore-files")
         check("restore-files-ok", r["ok"] and "avahi" not in r and r.get("note") is None, str(r))
-        check("restore-files-file", os.path.exists(os.path.join(svcs, "cockpit-avahi-Ssh.service")))
+        check("restore-files-file", os.path.exists(os.path.join(svcs, "cockpit-avahi-Ssh-local.service")))
         r, _ = run(state, svcs, conf, "restore")
         check("restore-ok", r["ok"] and r.get("message", "").startswith("1"), str(r))
-        check("restore-file", os.path.exists(os.path.join(svcs, "cockpit-avahi-Ssh.service")))
+        check("restore-file", os.path.exists(os.path.join(svcs, "cockpit-avahi-Ssh-local.service")))
 
         # 10) auto-update: API release finta (file://) + install.sh finto
         marker = os.path.join(d, "marker_updated")
