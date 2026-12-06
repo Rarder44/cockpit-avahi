@@ -176,6 +176,9 @@ do_install() {
     for f in manifest.json index.html main.js style.css icon.svg backend.py restore.sh; do
         install -m 644 "$WORK/package/$f" "$DEST/$f"
     done
+    # Font Red Hat (issue 16): cartella propria, copiata intera.
+    install -d "$DEST/fonts"
+    install -m 644 "$WORK"/package/fonts/*.woff2 "$DEST/fonts/"
     chmod 755 "$DEST/restore.sh" "$DEST/backend.py"
 
     # Unit systemd + drop-in.

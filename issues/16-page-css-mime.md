@@ -40,5 +40,13 @@ stylesheet "MIME type ('text/html') is not a valid stylesheet").
 - `bash tools/test_install.sh` → zip con i 15 file, byte-identici.
 - Su VM: dopo l'update, console senza errori MIME, font = quello cockpit.
 
+## Seguito (v14): font 404 sulla VM
+Sintomo: "RedHat ... not found" — il woff2 non arriva.
+Causa: `do_install` nell'installer ha una **seconda lista file esplicita**
+(`for f in manifest.json index.html ... restore.sh`) — `fonts/` non c'era:
+lo zip (15 file, ok) e' giusto, ma l'installer copia solo i 7 file in lista.
+Fix: do_install copia anche `fonts/` (install -d + install -m 644 *.woff2).
+Guardia nel test: grep che la lista-copia include fonts.
+
 ## Come e' stato risolto
-(da compilare dopo verifica su VM)
+(da compilare dopo verifica su VM, v15+)

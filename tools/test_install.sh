@@ -70,8 +70,35 @@ else
     fail=1
 fi
 
-# ===== 3) sintassi + URL coerente =====
+# ===== 3) sintassi + URL coerente + lista-copia completa =====
 bash -n dist/install.sh || { echo "FAIL: sintassi install.sh" >&2; fail=1; }
+# La lista-copia di do_install deve includere fonts/ (issue 16: i woff2
+# erano nello zip ma non copiati → 404 sul VM).
+grep -q 'install -d "\$DEST/fonts"' dist/install.sh \
+    || { echo "FAIL: install.sh non copia fonts/" >&2; fail=1; }
+grep -q 'package/fonts/\*\.woff2' dist/install.sh \
+    || { echo "FAIL: install.sh non copia i woff2" >&2; fail=1; }
+
+# Simulazione della copia di do_install (senza root): zip → DEST, come
+# la fa l'installer: 7 file + 6 woff2 = 13 file totali.
+SIM=$(mktemp -d)
+python3 -m zipfile -e dist/cockpit-avahi-v99.zip "$SIM"
+mkdir -p "$SIM/DEST"
+if ( cd "$SIM" && \
+      for f in manifest.json index.html main.js style.css icon.svg backend.py restore.sh; do \
+          install -m 644 "package/$f" "DEST/$f"; done && \
+      install -d DEST/fonts && \
+      install -m 644 package/fonts/*.woff2 DEST/fonts/ ); then
+    n=$(find "$SIM/DEST" -type f | wc -l)
+    if [ "$n" -eq 13 ]; then
+        echo "OK  simulazione copia do_install (13 file, fonts/ incluso)"
+    else
+        echo "FAIL: simulazione copia: $n file, attesi 13" >&2; fail=1
+    fi
+else
+    echo "FAIL: simulazione copia (comandi install falliti)" >&2; fail=1
+fi
+rm -rf "$SIM"
 grep -q 'ZIP_URL="https://github.com/${REPO}/releases/download/v${VERSION}/${ZIP}"' dist/install.sh \
     || { echo "FAIL: URL zip non coerente" >&2; fail=1; }
 if grep -q "B64" dist/install.sh; then
