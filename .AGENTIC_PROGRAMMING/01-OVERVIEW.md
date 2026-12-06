@@ -15,9 +15,12 @@ Cockpit addon (package) per gestire **avahi-daemon** (mDNS/DNS-SD) dal web.
   **Installa**, che scarica l'asset `install.sh` del release ed esegue
   l'aggiornamento in place.
 - **Pipeline di rilascio**: ogni push su `main` (`.github/workflows/release.yml`)
-  pubblica un release `vN` (N = ultimo tag + 1) con `install.sh` rigenerato da
-  `tools/generate_install.sh -V N -R owner/repo`. La versione "vecchia" è
-  sempre l'ultimo tag: niente file VERSION nel repo, niente commit da CI.
+  pubblica un release `vN` (N = ultimo tag + 1) con due asset: `install.sh`
+  (installer puro, stabile: cambia solo la riga VERSION) e
+  `cockpit-avahi-vN.zip` (tutti i file installabili, in chiaro, con
+  backend.py iniettato) — generati da `tools/generate_install.sh -V N -R owner/repo`.
+  La versione "vecchia" è sempre l'ultimo tag: niente file VERSION nel repo,
+  niente commit da CI.
 
 ## Architettura (verificata sui fonti cockpit/avahi)
 
@@ -35,7 +38,9 @@ package/
 units/
   cockpit-avahi-restore.service  -> oneshot, WantedBy=multi-user, After=avahi-daemon
   avahi-daemon.service.d/cockpit-avahi.conf -> drop-in ExecStartPost=restore.sh
-install.sh  -> generato in dist/, self-contained (file embedded), curl | bash
+install.sh  -> generato in dist/, installer PURO (scarica lo zip della stessa
+               release da GitHub e lo installa): per release cambia solo VERSION
+cockpit-avahi-vN.zip -> i file installabili (package/*, units/*), entry come nel repo
 ```
 
 - La UI chiama il backend così: `cockpit.spawn(["python3",
@@ -50,7 +55,11 @@ install.sh  -> generato in dist/, self-contained (file embedded), curl | bash
 
 ## Install
 
-`curl -fsSL <link>/install.sh | bash` -> copia `package/` in
+`curl -fsSL <link>/install.sh | sudo bash` -> install.sh scarica
+`cockpit-avahi-vN.zip` della STESSA release (N iniettato nello script) da
+GitHub, lo estrae (python3 -m zipfile, fallback unzip) e copia `package/` in
 `/usr/local/share/cockpit/cockpit-avahi/` + unit + drop-in + daemon-reload.
-La pagina si apre in `https://localhost:9090/cockpit-avahi/`
-(menu System > mDNS (Avahi)). `install.sh uninstall` rimuove tutto.
+Serve internet al momento dell'installazione. La pagina si apre in
+`https://localhost:9090/cockpit-avahi/` (menu System > mDNS (Avahi)).
+`install.sh uninstall` rimuove tutto (nessun download). Installazione manuale:
+README sezione "Manual install" (stesso zip, cp/chmod a mano).

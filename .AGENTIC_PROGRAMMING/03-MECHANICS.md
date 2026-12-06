@@ -25,8 +25,10 @@
   + unit oneshot al boot (After=avahi-daemon).
 
 ## Auto-update
-- Versione installata = costante `VERSION` in backend.py, iniettata nel base64
+- Versione installata = costante `VERSION` in backend.py, iniettata nello zip
   da `tools/generate_install.sh -V N` (il sorgente resta "dev").
+  install.sh (installer puro) porta VERSION/REPO per scaricare lo zip della
+  stessa release: `.../releases/download/vN/cockpit-avahi-vN.zip`.
 - `update-check`: GET `api.github.com/repos/<UPDATE_REPO>/releases/latest`
   (urllib stdlib, timeout 30s; override env solo per test:
   AVAHI_COCKPIT_UPDATE_API/REPO/VERSION). Errore rete = ok:true +
@@ -42,4 +44,4 @@
   `.update-banner` con **Installa** (api "update") e **Più tardi**.
 - Pipeline: `.github/workflows/release.yml` su push a main:
   ultimo release + 1 => `generate_install.sh -V N -R $GITHUB_REPOSITORY` =>
-  `gh release create vN dist/install.sh`.
+  `gh release create vN dist/install.sh dist/cockpit-avahi-vN.zip`.

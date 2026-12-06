@@ -1,52 +1,82 @@
 #!/bin/bash
-# Verifica che i file embeddati in dist/install.sh, decodificati,
-# coincidano byte-per-byte con le sorgenti in package/ e units/.
+# Verifica gli artifact di rilascio generati da tools/generate_install.sh:
+#   1. zip: lista esatta dei 9 file, contenuto byte-identico alle sorgenti
+#      (backend.py: confronto con sorgente + iniezione simulata);
+#   2. install.sh: stabile tra release — generare con due versioni diverse
+#      produce lo stesso script tranne le righe VERSION/REPO;
+#   3. install.sh: sintassi ok, URL zip coerente con la versione.
+# Nota: confronti in python3 (questo ambiente non ha cmp/diff).
 # Esegue:  bash tools/test_install.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SRC_FILES=(
-    package/manifest.json
-    package/index.html
-    package/main.js
-    package/style.css
-    package/icon.svg
-    package/backend.py
-    package/restore.sh
-    units/cockpit-avahi-restore.service
-    units/avahi-daemon.service.d/cockpit-avahi.conf
-)
-
-# Estrai il blocco "base64 -d > "$WORK/<rel>" <<'B64' ... B64" per ogni file.
-WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
-
 fail=0
-for f in "${SRC_FILES[@]}"; do
-    # Trova il blocco relativo a questo file e decodifica.
-    python3 - "$f" <<'PY'
-import sys, re, base64, os, tempfile
-f = sys.argv[1]
-txt = open("dist/install.sh").read()
-# regex: base64 -d > "$WORK/<f>" <<'B64'\n(payload)\nB64
-pat = re.compile(r'base64 -d > "\$WORK/' + re.escape(f) + r'" <<.B64.\n(.*?)\nB64', re.S)
-m = pat.search(txt)
-if not m:
-    print(f"MISS {f}"); sys.exit(1)
-data = base64.b64decode(m.group(1))
-orig = open(f, "rb").read()
-out = os.path.join(tempfile.gettempdir(), "dec_" + f.replace("/", "_"))
-open(out, "wb").write(data)
-print(f"{'OK  ' if data == orig else 'DIFF'} {f} ({len(orig)}b)")
-if data != orig:
-    sys.exit(2)
+
+# ===== 1) zip: contenuto == sorgenti =====
+bash tools/generate_install.sh -V 99 -R test/repo
+[ -f dist/cockpit-avahi-v99.zip ] || { echo "FAIL: zip non generato" >&2; exit 1; }
+
+if ! python3 - <<'PY'
+import re, sys, zipfile
+zf = zipfile.ZipFile("dist/cockpit-avahi-v99.zip")
+src_files = [
+    "package/manifest.json", "package/index.html", "package/main.js",
+    "package/style.css", "package/icon.svg", "package/backend.py",
+    "package/restore.sh", "units/cockpit-avahi-restore.service",
+    "units/avahi-daemon.service.d/cockpit-avahi.conf",
+]
+names = sorted(n for n in zf.namelist() if not n.endswith("/"))
+if names != sorted(src_files):
+    print(f"FAIL: lista zip != sorgenti: {names}"); sys.exit(1)
+src = open("package/backend.py").read()
+exp_backend = re.sub(r'^VERSION = .*', 'VERSION = "99"', src, flags=re.M)
+exp_backend = re.sub(r'^UPDATE_REPO = .*', 'UPDATE_REPO = "test/repo"', exp_backend, flags=re.M)
+fail = 0
+for f in src_files:
+    data = zf.read(f)
+    exp = exp_backend.encode() if f == "package/backend.py" else open(f, "rb").read()
+    ok = data == exp
+    print(("OK  " if ok else "DIFF") + " " + f + (" (iniettato)" if f == "package/backend.py" else ""))
+    if not ok:
+        fail = 1
+sys.exit(fail)
 PY
-    rc=$?
-    if [ $rc -ne 0 ]; then fail=1; fi
-done
+then fail=1; fi
+
+# ===== 2) stabilità di install.sh tra versioni =====
+# Rimuovi le righe VERSION/REPO: il resto deve essere identico tra versioni.
+strip() { grep -v '^VERSION="' "$1" | grep -v '^REPO="'; }
+
+bash tools/generate_install.sh -V 77 -R test/repo
+strip dist/install.sh > /tmp/_inst-77.sh
+grep -q '^VERSION="77"$' dist/install.sh || { echo "FAIL: VERSION=\"77\" assente in install.sh" >&2; fail=1; }
+grep -q '^REPO="test/repo"$' dist/install.sh || { echo "FAIL: REPO=\"test/repo\" assente in install.sh" >&2; fail=1; }
+
+bash tools/generate_install.sh -V 88 -R test/repo
+strip dist/install.sh > /tmp/_inst-88.sh
+
+if python3 -c '
+import sys
+a = open("/tmp/_inst-77.sh", "rb").read()
+b = open("/tmp/_inst-88.sh", "rb").read()
+sys.exit(0 if a == b else 2)'; then
+    echo "OK  install.sh stabile tra versioni (differenza solo VERSION/REPO)"
+else
+    echo "FAIL: install.sh cambia oltre VERSION/REPO tra versioni" >&2
+    fail=1
+fi
+
+# ===== 3) sintassi + URL coerente =====
+bash -n dist/install.sh || { echo "FAIL: sintassi install.sh" >&2; fail=1; }
+grep -q 'ZIP_URL="https://github.com/${REPO}/releases/download/v${VERSION}/${ZIP}"' dist/install.sh \
+    || { echo "FAIL: URL zip non coerente" >&2; fail=1; }
+if grep -q "B64" dist/install.sh; then
+    echo "FAIL: resta del base64 in install.sh" >&2
+    fail=1
+fi
 
 if [ $fail -ne 0 ]; then
-    echo "FAIL: un file embeddato non corrisponde alla sorgente." >&2
+    echo "FAIL: test install" >&2
     exit 1
 fi
-echo "TUTTI I FILE EMBEDDATI OK"
+echo "TUTTI I TEST INSTALL OK"

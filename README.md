@@ -20,6 +20,8 @@ Repository: <https://github.com/Rarder44/cockpit-avahi>
 
 ## Installation
 
+### Automatic install (recommended)
+
 ```sh
 curl -fsSL https://github.com/Rarder44/cockpit-avahi/releases/latest/download/install.sh | sudo bash
 ```
@@ -32,19 +34,45 @@ sudo bash install.sh                 # install
 sudo bash install.sh uninstall       # remove (leaves avahi-daemon.conf as it was)
 ```
 
-Note: `sudo` must apply to **bash**, not to `curl` — `sudo curl … | bash` does not work, because the `bash` on the right of the pipe still runs as your normal user.
+Notes:
 
-Locally, the self-contained installer (files embedded in base64) is generated with:
+- `sudo` must apply to **bash**, not to `curl` — `sudo curl … | bash` does not work, because the `bash` on the right of the pipe still runs as your normal user.
+- `install.sh` is a small, pure installer (no embedded data): it downloads the `cockpit-avahi-vN.zip` asset **of the same release the script was taken from** and installs it. Internet access is required at install time.
+
+### Manual install
+
+If you prefer to inspect the files before installing, skip the script: every release publishes `cockpit-avahi-vN.zip` with everything that gets installed, in plain sight. From the [releases](https://github.com/Rarder44/cockpit-avahi/releases) page, download the zip of the release you want (the latest) and:
 
 ```sh
-bash tools/generate_install.sh   # -> dist/install.sh
-bash tools/generate_install.sh -V 5 -R owner/repo   # with version/repo injected
+python3 -m zipfile -e cockpit-avahi-vN.zip cockpit-avahi    # or: unzip cockpit-avahi-vN.zip -d cockpit-avahi
 ```
+
+This gives `cockpit-avahi/package/*` (the page: manifest, UI, backend) and `cockpit-avahi/units/*` (the systemd units). The `backend.py` inside already carries the release version and the update repo. Then install the files:
+
+```sh
+sudo mkdir -p /usr/local/share/cockpit/cockpit-avahi
+sudo cp cockpit-avahi/package/* /usr/local/share/cockpit/cockpit-avahi/
+sudo chmod 755 /usr/local/share/cockpit/cockpit-avahi/restore.sh /usr/local/share/cockpit/cockpit-avahi/backend.py
+sudo cp cockpit-avahi/units/cockpit-avahi-restore.service /etc/systemd/system/
+sudo mkdir -p /etc/systemd/system/avahi-daemon.service.d
+sudo cp cockpit-avahi/units/avahi-daemon.service.d/cockpit-avahi.conf /etc/systemd/system/avahi-daemon.service.d/
+sudo systemctl daemon-reload
+sudo systemctl enable --now cockpit-avahi-restore
+```
+
+The only requirement is `avahi-daemon`; if missing: `dnf install avahi` / `apt install avahi-daemon` / `pacman -S avahi`.
 
 ## Versions and automatic update
 
-- Every push to `main` triggers the pipeline (`.github/workflows/release.yml`): it takes the last published release, increments it by 1, regenerates `install.sh` with that version and publishes a **GitHub Release `vN`** with `install.sh` as an asset. The stable download URL is therefore always `.../releases/latest/download/install.sh`.
-- When the Cockpit page is opened, the plugin performs a **version check** against the latest GitHub release. If a newer one exists, a **"New version N available"** banner appears at the top with an **Install** button: one click downloads the latest release's `install.sh` and performs an in-place upgrade (services and settings are left untouched).
+- Every push to `main` triggers the pipeline (`.github/workflows/release.yml`): it takes the last published release, increments it by 1 and publishes a **GitHub Release `vN`** with two assets: `install.sh` (the pure installer, with only the version line changing per release) and `cockpit-avahi-vN.zip` (all the installable files). The stable download URL is therefore always `.../releases/latest/download/install.sh`.
+- When the Cockpit page is opened, the plugin performs a **version check** against the latest GitHub release. If a newer one exists, a **"New version N available"** banner appears at the top with an **Install** button: one click runs the latest release's `install.sh`, which fetches that release's zip and performs an in-place upgrade (services and settings are left untouched).
+
+Locally, the release artifacts are generated with:
+
+```sh
+bash tools/generate_install.sh                  # -> dist/install.sh + dist/cockpit-avahi-vdev.zip
+bash tools/generate_install.sh -V 5 -R owner/repo   # with version/repo injected
+```
 
 ## Usage
 
@@ -69,7 +97,7 @@ bash tools/generate_install.sh -V 5 -R owner/repo   # with version/repo injected
 
 ```sh
 python3 tools/test_backend.py   # sandbox tests: list/save/remove/settings/restore
-bash tools/test_install.sh      # verifies the files embedded in install.sh are intact
+bash tools/test_install.sh      # verifies the release zip contents and install.sh stability
 ```
 
 Project documentation in `.AGENTIC_PROGRAMMING/`, tasks in `issues/`.

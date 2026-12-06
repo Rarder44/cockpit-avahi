@@ -1,7 +1,8 @@
 # cockpit-avahi — pipeline di rilascio.
 # Su ogni push su main: versione = ultimo release GitHub + 1,
-# rigenera dist/install.sh con quella versione e il repo corrente,
-# e pubblica un GitHub Release "vN" con install.sh come asset.
+# rigenera install.sh (installer puro) + cockpit-avahi-vN.zip (i file da
+# installare) con quella versione e il repo corrente,
+# e pubblica un GitHub Release "vN" con entrambi gli asset.
 # Niente file VERSION nel repo e niente commit da CI: la versione "vecchia"
 # e' sempre l'ultimo tag pubblicato (evita il loop push->bump->push).
 name: publish
@@ -26,7 +27,7 @@ jobs:
           echo "version=$NEW" >> "$GITHUB_OUTPUT"
           echo "Pubblico v$NEW (precedente: ${LAST:-nessuna})"
 
-      - name: Genera install.sh
+      - name: Genera install.sh + zip file
         run: bash tools/generate_install.sh -V "${{ steps.ver.outputs.version }}" -R "${GITHUB_REPOSITORY}"
 
       - name: Pubblica GitHub Release
@@ -34,4 +35,9 @@ jobs:
         # Settings>Actions>Workflow permissions; CI_PAT e' quello di auth device.
         env:
           GH_TOKEN: ${{ secrets.CI_PAT }}
-        run: gh release create "v${{ steps.ver.outputs.version }}" --title "v${{ steps.ver.outputs.version }}" --notes "cockpit-avahi v${{ steps.ver.outputs.version }}" dist/install.sh
+        run: >-
+          gh release create "v${{ steps.ver.outputs.version }}" \
+          --title "v${{ steps.ver.outputs.version }}" \
+          --notes "cockpit-avahi v${{ steps.ver.outputs.version }}" \
+          dist/install.sh \
+          "dist/cockpit-avahi-v${{ steps.ver.outputs.version }}.zip"

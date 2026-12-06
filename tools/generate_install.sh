@@ -1,19 +1,25 @@
 #!/bin/bash
-# Genera dist/install.sh: installer self-contained (curl | bash).
-# I file di package/ e units/ sono embeddati in base64 (un heredoc per file),
-# cosi' l'installer non dipende da file esterni.
+# Genera gli artifact di rilascio in dist/:
+#   install.sh                — installer PURO: scarica lo zip della STESSA
+#                               release da cui e' stato scaricato e lo
+#                               installa. Per ogni release cambia solo la
+#                               riga VERSION (e REPO).
+#   cockpit-avahi-v<ver>.zip  — tutti i file installabili (package/*, units/*),
+#                               con backend.py gia' iniettato
+#                               (VERSION/UPDATE_REPO). Serve anche a chi
+#                               installa a mano (vedi README "Manual install").
 #
 # Opzioni:
-#   -V <version>   versione da iniettare nel backend (default: quella del sorgente)
-#   -R <owner/repo> repo GitHub per l'auto-update (default: quello del sorgente)
+#   -V <version>     versione (default: dev)
+#   -R <owner/repo>  repo GitHub per l'auto-update (default: Rarder44/cockpit-avahi)
 #
 # Uso:
 #   bash tools/generate_install.sh
 #   bash tools/generate_install.sh -V 5 -R mio/cockpit-avahi
 set -euo pipefail
 cd "$(dirname "$0")/.."
+ROOT=$(pwd)
 
-# ===== Opzioni =====
 VERSION_ARG=""
 REPO_ARG=""
 while [ $# -gt 0 ]; do
@@ -24,8 +30,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-OUT=dist/install.sh
-mkdir -p dist
+VERSION="${VERSION_ARG:-dev}"
+REPO="${REPO_ARG:-Rarder44/cockpit-avahi}"
 
 files=(
     package/manifest.json
@@ -43,22 +49,48 @@ for f in "${files[@]}"; do
     [ -f "$f" ] || { echo "Manca $f" >&2; exit 1; }
 done
 
-# ===== Testata (statica) =====
+mkdir -p dist
+rm -f "dist/install.sh" "dist/cockpit-avahi-v${VERSION}.zip"
+
+# ===== Staging: copia dei file + iniezione versione/repo in backend.py =====
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+
+for f in "${files[@]}"; do
+    mkdir -p "$STAGE/$(dirname "$f")"
+    cp "$f" "$STAGE/$f"
+done
+# Versione/repo iniettati nella copia (il sorgente non cambia).
+sed -i "s|^VERSION = .*|VERSION = \"$VERSION\"|" "$STAGE/package/backend.py"
+sed -i "s|^UPDATE_REPO = .*|UPDATE_REPO = \"$REPO\"|" "$STAGE/package/backend.py"
+
+# ===== Zip dei file installabili (entry: package/... units/...) =====
+( cd "$STAGE" && python3 -m zipfile -c "$ROOT/dist/cockpit-avahi-v${VERSION}.zip" package units )
+
+# ===== install.sh (testata stabile) =====
+OUT=dist/install.sh
 cat > "$OUT" <<'HEADER'
 #!/bin/bash
-# cockpit-avahi — installer self-contained.
-#   install:    curl -fsSL <link>/install.sh | bash
-#   uninstall:  curl -fsSL <link>/install.sh | bash -s -- uninstall
+# cockpit-avahi — pure installer.
+# Downloads the files zip of THIS release from GitHub and installs it.
+# Per release only the two lines below change; the script is stable.
+#   install:    curl -fsSL <link>/install.sh | sudo bash
+#   uninstall:  curl -fsSL <link>/install.sh | sudo bash -s -- uninstall
 set -euo pipefail
 
 MODE=${1:-install}
 VERSION="__VERSION__"
+REPO="__REPO__"
+# =========================================================
 PREFIX=/usr/local
 PKG=cockpit-avahi
 DEST="$PREFIX/share/cockpit/$PKG"
 SYSTEMD_UNITS=/etc/systemd/system
 AVAHI_SERVICES=/etc/avahi/services
 AVAHID=avahi-daemon
+
+ZIP="cockpit-avahi-v${VERSION}.zip"
+ZIP_URL="https://github.com/${REPO}/releases/download/v${VERSION}/${ZIP}"
 
 have_systemd() { command -v systemctl >/dev/null 2>&1; }
 
@@ -82,39 +114,25 @@ fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-# ===== File embeddati (base64, un heredoc per file) =====
-
-HEADER
-
-VERSION="${VERSION_ARG:-dev}"
-# Versione/repo iniettati in una copia di backend.py (il sorgente non cambia).
-BACKEND_SRC=package/backend.py
-BACKEND_TMP=""
-if [ -n "$VERSION_ARG" ] || [ -n "$REPO_ARG" ]; then
-    BACKEND_TMP=$(mktemp)
-    trap 'rm -f "$BACKEND_TMP" 2>/dev/null' EXIT
-    cp package/backend.py "$BACKEND_TMP"
-    [ -n "$VERSION_ARG" ] && sed -i "s|^VERSION = .*|VERSION = \"$VERSION_ARG\"|" "$BACKEND_TMP"
-    [ -n "$REPO_ARG" ] && sed -i "s|^UPDATE_REPO = .*|UPDATE_REPO = \"$REPO_ARG\"|" "$BACKEND_TMP"
-    BACKEND_SRC="$BACKEND_TMP"
+# ===== Download + estrazione dello zip (solo in modalità install) =====
+if [ "$MODE" = install ]; then
+    echo "Downloading $ZIP_URL ..."
+    curl -fsSL "$ZIP_URL" -o "$WORK/$ZIP"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -m zipfile -e "$WORK/$ZIP" "$WORK"
+    elif command -v unzip >/dev/null 2>&1; then
+        unzip -q "$WORK/$ZIP" -d "$WORK"
+    else
+        echo "ERROR: cannot extract $ZIP: install python3 or unzip." >&2
+        exit 1
+    fi
 fi
 
-for f in "${files[@]}"; do
-    src="$f"
-    [ "$f" = "package/backend.py" ] && src="$BACKEND_SRC"
-    {
-        echo "mkdir -p \"\$WORK/$(dirname "$f")\""
-        echo "base64 -d > \"\$WORK/$f\" <<'B64'"
-        base64 -w0 "$src"
-        echo ""
-        echo "B64"
-    } >> "$OUT"
-done
-
-# Versione stampata dall'installer (placeholder nel header statico).
+HEADER
 sed -i "s|__VERSION__|$VERSION|" "$OUT"
+sed -i "s|__REPO__|$REPO|" "$OUT"
 
-# ===== Coda (statica) =====
+# ===== Coda (stabile) =====
 cat >> "$OUT" <<'FOOTER'
 
 # ===== Install / uninstall =====
@@ -196,4 +214,4 @@ esac
 FOOTER
 
 chmod +x "$OUT"
-echo "Generato $OUT ($(wc -l < "$OUT") righe, $(du -h "$OUT" | cut -f1))"
+echo "Generato $OUT ($(wc -l < "$OUT") righe) + dist/cockpit-avahi-v${VERSION}.zip"

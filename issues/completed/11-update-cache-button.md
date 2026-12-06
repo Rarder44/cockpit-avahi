@@ -1,6 +1,6 @@
 # 11 — Cache installer + pulsante versione
 
-Data: 2026-07-02 — stato: in corso
+Data: 2026-07-02 — stato: completato
 
 ## Obiettivo (richiesta utente)
 1. Quando il plugin offre un aggiornamento (check), scaricare subito install.sh e
@@ -47,3 +47,4 @@ Data: 2026-07-02 — stato: in corso
 ## Note / scoperte
 - `bash install.sh` (self-update) esegue il cache da `bash cache_path()`: ok su Linux
   (inode vivo anche se il file viene tolto a install completato).
+chiuso (spedito in v8: cache install.sh al check, pulsante vN in alto a destra; vedi commit 06104e7).

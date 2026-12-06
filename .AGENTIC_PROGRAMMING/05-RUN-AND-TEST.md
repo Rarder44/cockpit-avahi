@@ -13,7 +13,7 @@ _NO_SYSTEMCTL) puntando a una dir temporanea.
 |---|---|
 | backend.py | `python3 tools/test_backend.py` |
 | main.js / index.html / manifest | aprire https://localhost:9090/cockpit-avahi/ su una VM con cockpit (niente test automatico) |
-| units / install | su VM: `bash dist/install.sh` poi `systemctl status cockpit-avahi-restore` |
+| units / install | su VM: `bash dist/install.sh` poi `systemctl status cockpit-avahi-restore`. Attenzione: install.sh scarica lo zip da GitHub (`.../vN/cockpit-avahi-vN.zip`), quindi per test locali generare con `-V <versione già pubblicata>`; l'installazione di una versione nuova di testa si fa dalla release appena pubblicata |
 
 ## Smoke manuale su VM
 ```

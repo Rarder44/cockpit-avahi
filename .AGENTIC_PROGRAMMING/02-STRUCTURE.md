@@ -13,17 +13,18 @@ Repo GitHub: https://github.com/Rarder44/cockpit-avahi · Token auth: `.creds/gi
 | `package/restore.sh` | Wrapper: `exec python3 .../backend.py restore` (chiamato da ExecStartPost e dall'unit) |
 | `units/cockpit-avahi-restore.service` | Oneshot restore, al boot dopo avahi |
 | `units/avahi-daemon.service.d/cockpit-avahi.conf` | Drop-in: ExecStartPost del restore |
-| `dist/install.sh` | Installer generico self-contained (file embedded in base64), generato da tools/generate_install.sh |
-| `tools/generate_install.sh` | Genera dist/install.sh embeddando package/ + units/ in base64. Opzioni `-V <ver>` e `-R <owner/repo>` (iniezione versione/repo) |
-| `.github/workflows/release.yml` | Su push su main: bump versione (ultimo tag+1), rigenera install.sh con -V/-R, pubblica GitHub Release con install.sh come asset |
+| `dist/install.sh` | Installer PURO (stabile tra release: cambia solo la riga VERSION/REPO): scarica lo zip della stessa release da GitHub e lo installa. Generato da tools/generate_install.sh |
+| `dist/cockpit-avahi-v<ver>.zip` | Tutti i file installabili (package/*, units/*) con backend.py iniettato; anche per l'installazione manuale (README). Generato da tools/generate_install.sh |
+| `tools/generate_install.sh` | Genera dist/install.sh + dist/cockpit-avahi-v<ver>.zip (staging + iniezione VERSION/UPDATE_REPO in backend.py + python3 -m zipfile). Opzioni `-V <ver>` e `-R <owner/repo>` |
+| `.github/workflows/release.yml` | Su push su main: bump versione (ultimo tag+1), rigenera install.sh + zip con -V/-R, pubblica GitHub Release con entrambi gli asset |
 | `tools/test_backend.py` | Test piccolo di backend.py (save/list/remove/set-settings/restore/update-check/update) su sandbox locale |
-| `tools/test_install.sh` | Verifica che i file decodificati da dist/install.sh siano identici a package/ + units/ |
+| `tools/test_install.sh` | Verifica: contenuto zip byte-identico a package/ + units/ (backend.py iniettato), install.sh stabile tra versioni (differenza solo VERSION/REPO), sintassi ok |
 | `tools/gh_secret.py` | Imposta il secret Actions `CI_PAT` (cifra con pynacl `crypto_box_seal` + base64; usare venv /tmp/ghsec_venv con pynacl; key_id come STRINGA) |
 | `README.md` | Uso + installazione |
 | `issues/` | Workflow task |
 
 ## Note
 
-- `dist/install.sh` non si edita a mano: `bash tools/generate_install.sh` lo rigenera.
+- `dist/install.sh` e lo zip non si editano a mano: `bash tools/generate_install.sh` li rigenera.
 - backend.py è l'unico posto che tocca i file di avahi: tutto il resto lo chiama.
 - `tools/generate_install.sh` ha un baco evitato: la funzione `install()` ombreggia il builtin `install` di bash (ricorsione infinita); per questo si chiamano `do_install`/`do_uninstall`.
