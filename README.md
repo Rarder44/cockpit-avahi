@@ -1,71 +1,73 @@
 # cockpit-avahi
 
-Addon per [Cockpit](https://cockpit-project.org/) per gestire **avahi-daemon** (mDNS/DNS-SD) dal browser.
+Cockpit addon to manage **avahi-daemon** (mDNS/DNS-SD) from the browser.
 
-## Cosa fa
+Repository: <https://github.com/Rarder44/cockpit-avahi>
 
-- **Pagina "mDNS (Avahi)"** nel menu System di Cockpit:
-  - scheda **mDNS**: elenco dei servizi mDNS pubblicati, con form per aggiungerne di nuovi (nome, tipo es. `_http._tcp`, porta, TXT records) ed eliminarli.
-  - scheda **Settings**: modifica delle impostazioni di avahi — per ora **Use IPv4** e **Use IPv6** (`enable-ipv4`/`enable-ipv6` in `/etc/avahi/avahi-daemon.conf`).
-- Ogni servizio viene scritto come file `.service` in `/etc/avahi/services/` (solo i file con prefix `cockpit-avahi-*` sono creati/rimossi dal plugin: i `.service` altrui non vengono mai toccati).
-- **Restore automatico**: ogni riavvio di `avahi-daemon` (via systemd, hot o al boot) riapplica i `.service` dallo stato in `/etc/avahi/cockpit-avahi.json`, così le definizioni non si "perdono" se qualcosa riscrive la cartella.
+## What it does
 
-## Requisiti
+- **"mDNS (Avahi)" page** in the Cockpit System menu:
+  - **mDNS** tab: list of published mDNS services, with a form to add new ones (name, type such as `_http._tcp`, port, TXT records) and remove them.
+  - **Settings** tab: edit avahi settings — currently **Use IPv4** and **Use IPv6** (`enable-ipv4`/`enable-ipv6` in `/etc/avahi/avahi-daemon.conf`).
+- Each service is written as a `.service` file in `/etc/avahi/services/` (the addon only ever creates/removes files prefixed with `cockpit-avahi-*`: other people's `.service` files are never touched).
+- **Automatic restore**: every `avahi-daemon` restart (via systemd, hot or at boot) re-applies the `.service` files from the state in `/etc/avahi/cockpit-avahi.json`, so the definitions are never lost even if something rewrites the directory.
+
+## Requirements
 
 - Cockpit (`systemctl status cockpit`)
-- avahi (`avahi-daemon`); se assente l'installer prova a installarlo (dnf/yum/apt/pacman)
-- Python 3 (standard library, nessuna dipendenza extra)
+- avahi (`avahi-daemon`); if missing, the installer tries to install it (dnf/yum/apt/pacman)
+- Python 3 (standard library only, no extra dependencies)
 
-## Installazione
-
-```sh
-curl -fsSL https://<host>/install.sh | bash
-```
-
-oppure:
+## Installation
 
 ```sh
-curl -fsSL https://<host>/install.sh -o install.sh
-bash install.sh            # installa
-bash install.sh uninstall  # rimuove (lascia avahi-daemon.conf com'era)
+curl -fsSL https://github.com/Rarder44/cockpit-avahi/releases/latest/download/install.sh | bash
 ```
 
-In locale si genera l'installer self-contained (file base64 embeddati) con:
+or:
+
+```sh
+curl -fsSL https://github.com/Rarder44/cockpit-avahi/releases/latest/download/install.sh -o install.sh
+bash install.sh            # install
+bash install.sh uninstall  # remove (leaves avahi-daemon.conf as it was)
+```
+
+Locally, the self-contained installer (files embedded in base64) is generated with:
 
 ```sh
 bash tools/generate_install.sh   # -> dist/install.sh
-bash tools/generate_install.sh -V 5 -R owner/repo   # con versione/repo iniettati
+bash tools/generate_install.sh -V 5 -R owner/repo   # with version/repo injected
 ```
 
-## Versioni e aggiornamento automatico
+## Versions and automatic update
 
-- Ogni push su `main` sul repository GitHub fa partire la pipeline (`.github/workflows/release.yml`): prende l'ultimo release pubblicato, lo incrementa di 1, rigenera `install.sh` con quella versione e pubblica un **GitHub Release `vN`** con `install.sh` come asset. L'URL stabile del download è quindi sempre `.../releases/latest/download/install.sh`.
-- All'apertura della pagina cockpit il plugin fa un **check versione** contro l'ultimo release GitHub. Se ne esiste una più recente appare in cima una **banner** "Nuova versione N disponibile" con il pulsante **Installa**: un click scarica l'`install.sh` dell'ultimo release ed esegue l'aggiornamento in place (i servizi e le impostazioni non si toccano).
+- Every push to `main` triggers the pipeline (`.github/workflows/release.yml`): it takes the last published release, increments it by 1, regenerates `install.sh` with that version and publishes a **GitHub Release `vN`** with `install.sh` as an asset. The stable download URL is therefore always `.../releases/latest/download/install.sh`.
+- When the Cockpit page is opened, the plugin performs a **version check** against the latest GitHub release. If a newer one exists, a **"New version N available"** banner appears at the top with an **Install** button: one click downloads the latest release's `install.sh` and performs an in-place upgrade (services and settings are left untouched).
 
-## Uso
+## Usage
 
-1. Apri `https://localhost:9090/cockpit-avahi/` (menu **System > mDNS (Avahi)**).
-2. Nella scheda **mDNS** aggiungi i servizi: nome (max 63, es. `WebServer`), tipo (es. `_http._tcp`), porta, TXT records (uno per riga, `key=value`).
-3. Nella scheda **Settings** spunta **Use IPv4** / **Use IPv6** e salva: il file di configurazione viene aggiornato e avahi riavviato (solo se il daemon gira).
-4. Verifica dal terminale con `avahi-browse _http._tcp` o `avahi-resolve -n <nome>.local`.
+1. Open `https://localhost:9090/cockpit-avahi/` (menu **System > mDNS (Avahi)**).
+2. In the **mDNS** tab, add services: name (max 63 chars, e.g. `WebServer`), type (e.g. `_http._tcp`), port, TXT records (one per line, `key=value`).
+3. In the **Settings** tab, tick **Use IPv4** / **Use IPv6** and save: the config file is updated and avahi is restarted (only if the daemon is running).
+4. Verify from the terminal with `avahi-browse _http._tcp` or `avahi-resolve -n <name>.local`.
 
-## File creati
+## Files created
 
-| File | Scopo |
-|------|-------|
-| `/usr/local/share/cockpit/cockpit-avahi/*` | pagina cockpit (manifest, UI, backend) |
-| `/usr/local/share/cockpit/cockpit-avahi/backend.py` | backend JSON (chiamato da UI e da restore) |
-| `/usr/local/share/cockpit/cockpit-avahi/restore.sh` | wrapper restore |
-| `/etc/systemd/system/cockpit-avahi-restore.service` | oneshot di restore (al boot) |
-| `/etc/systemd/system/avahi-daemon.service.d/cockpit-avahi.conf` | drop-in: `ExecStartPost` = restore dopo ogni start di avahi |
-| `/etc/avahi/services/cockpit-avahi-<nome>.service` | i servizi mDNS (uno per definizione) |
-| `/etc/avahi/cockpit-avahi.json` | stato: elenco servizi + mappatura file |
+| File | Purpose |
+|------|---------|
+| `/usr/local/share/cockpit/cockpit-avahi/*` | Cockpit page (manifest, UI, backend) |
+| `/usr/local/share/cockpit/cockpit-avahi/backend.py` | JSON backend (called by the UI and by restore) |
+| `/usr/local/share/cockpit/cockpit-avahi/restore.sh` | restore wrapper |
+| `/etc/systemd/system/cockpit-avahi-restore.service` | oneshot restore service (at boot) |
+| `/etc/systemd/system/avahi-daemon.service.d/cockpit-avahi.conf` | drop-in: `ExecStartPost` = restore after every avahi start |
+| `/etc/avahi/services/cockpit-avahi-<name>.service` | the mDNS services (one per definition) |
+| `/etc/avahi/cockpit-avahi.json` | state: service list + file mapping |
 
-## Sviluppo
+## Development
 
 ```sh
-python3 tools/test_backend.py   # test in sandbox: list/save/remove/settings/restore
-bash tools/test_install.sh      # verifica che i file embeddati in install.sh siano integri
+python3 tools/test_backend.py   # sandbox tests: list/save/remove/settings/restore
+bash tools/test_install.sh      # verifies the files embedded in install.sh are intact
 ```
 
-Documentazione progettuale in `.AGENTIC_PROGRAMMING/`, task in `issues/`.
+Project documentation in `.AGENTIC_PROGRAMMING/`, tasks in `issues/`.
