@@ -24,11 +24,28 @@ jobs:
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=1" \
             2>/dev/null | grep -m1 -o '"tag_name": *"[^"]*"' | grep -o '[0-9]\+' | head -1 || true)
           NEW=$(( ${LAST:-0} + 1 ))
+          # Skip se rispetto all'ultimo release tag non e' cambiato NIENTE
+          # del contenuto spedito (package/ + units/): commit solo docs/issues
+          # non creano release vuoti (v21-v23 di v24 sono nati cosi').
+          SKIP=false
+          if [ -n "$LAST" ]; then
+            git fetch --depth=1 origin "$LAST" 2>/dev/null || true
+            if git cat-file -e "${LAST}^{commit}" 2>/dev/null; then
+              N=$(git diff --name-only "${LAST}" HEAD -- package/ units/ | wc -l)
+              [ "$N" -eq 0 ] && SKIP=true
+            fi
+          fi
           echo "version=$NEW" >> "$GITHUB_OUTPUT"
-          echo "Pubblico v$NEW (precedente: ${LAST:-nessuna})"
+          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
+          if [ "$SKIP" = "true" ]; then
+            echo "Nessun cambio in package/ o units/ rispetto a $LAST → niente release"
+          else
+            echo "Pubblico v$NEW (precedente: ${LAST:-nessuna})"
+          fi
 
       - name: Genera install.sh + zip file
-        run: bash tools/generate_install.sh -V "${{ steps.ver.outputs.version }}" -R "${GITHUB_REPOSITORY}"
+        if: steps.ver.outputs.skip != 'true'
+        run: bash tools/generate_install.sh -V "${{ steps.ver.outputs.version }}" -R "${{ GITHUB_REPOSITORY }}"
 
       - name: Pubblica GitHub Release
         # Token del repo (secret CI_PAT): il GITHUB_TOKEN default e' limitato da
@@ -38,6 +55,7 @@ jobs:
         # Literal block '|', NON folded '>-': nel folded scalar i backslash di
         # continuazione restano letterali e i flag arrivano alla shell con uno
         # spazio iniziale ("no matches found for ` --title`").
+        if: steps.ver.outputs.skip != 'true'
         run: |
           gh release create "v${{ steps.ver.outputs.version }}" \
           --title "v${{ steps.ver.outputs.version }}" \
