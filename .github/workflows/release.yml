@@ -29,9 +29,13 @@ jobs:
           # non creano release vuoti (v21-v23 di v24 sono nati cosi').
           SKIP=false
           if [ -n "$LAST" ]; then
-            git fetch --depth=1 origin "$LAST" 2>/dev/null || true
-            if git cat-file -e "${LAST}^{commit}" 2>/dev/null; then
-              N=$(git diff --name-only "${LAST}" HEAD -- package/ units/ | wc -l)
+            # checkout arriva --no-tags --depth=1: il tag va fetchato esplicito
+            # con refspec che crea il ref LOCALE refs/tags/vN (altrimenti
+            # cat-file -e non lo trova mai → skip non funziona, v26 nata cosi').
+            TAG="v$LAST"
+            git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null || true
+            if git cat-file -e "${TAG}^{commit}" 2>/dev/null; then
+              N=$(git diff --name-only "${TAG}" HEAD -- package/ units/ | wc -l)
               [ "$N" -eq 0 ] && SKIP=true
             fi
           fi
