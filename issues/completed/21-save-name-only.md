@@ -28,4 +28,14 @@ si completa dopo.
 
 ## Esito
 
-(da compilare)
+- `validate_entry`: rimosso il vincolo "almeno uno di ip/type" — name-only
+  salvato come segnaposto (nessun file generato, hosts intatto).
+- main.js: rimosso il pre-check corrispondente (restano: name obbligatorio,
+  port se type).
+- Test: `save-nameonly-*` (save ok, nessun .service, hosts intatto, list con
+  ip/type/port null, remove ok) — tutti i test passano.
+- Release v24 pubblicata e verificata nel zip (niente più "Specify at least").
+- Effetto collaterale della serie di push: il workflow rilasciava su OGNI push
+  (anche solo docs) → v21-v23 vuoti. Fix in release.yml: skip se rispetto
+  all'ultimo release tag non cambia package/ o units/ (verificato: il push
+  della fix non ha creato un nuovo release).

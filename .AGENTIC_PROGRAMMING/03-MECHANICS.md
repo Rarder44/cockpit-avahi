@@ -83,3 +83,6 @@
 - Pipeline: `.github/workflows/release.yml` su push a main:
   ultimo release + 1 => `generate_install.sh -V N -R $GITHUB_REPOSITORY` =>
   `gh release create vN dist/install.sh dist/cockpit-avahi-vN.zip`.
+  Se rispetto all'ultimo release tag non cambia NIENTE in `package/` o
+  `units/` (commit solo docs/issues), il workflow salta il release (niente
+  release vuoti — v21-v23 erano nati cosi').
