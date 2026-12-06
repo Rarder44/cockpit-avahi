@@ -5,9 +5,10 @@ Repo GitHub: https://github.com/Rarder44/cockpit-avahi · Token auth: `.creds/gi
 | File | Ruolo |
 |---|---|
 | `package/manifest.json` | Manifest package cockpit (menu, requires, CSP) |
-| `package/index.html` | Pagina cockpit: carica base1/cockpit.js + main.js |
+| `package/index.html` | Pagina cockpit: carica base1/cockpit.js + main.js (stili/font autocontenuti, issue 16) |
 | `package/main.js` | UI vanilla JS: 2 tab, chiama backend via cockpit.spawn, render table/form, banner auto-update |
-| `package/style.css` | Stili pagina (tab, form, alert) |
+| `package/style.css` | Stili pagina (tab, form, alert) + @font-face font Red Hat (issue 16) |
+| `package/fonts/*.woff2` | Font RedHatText/RedHatDisplay (Regular/Medium/Bold), gli stessi di cockpit (da @patternfly/patternfly); necessari perché base1/cockpit.css non esiste piu' nei cockpit recenti (issue 16) |
 | `package/icon.svg` | Icona menu |
 | `package/backend.py` | CLI python3 one-shot (stdlib only): comandi list, save, remove, settings, set-settings, restore, update-check, update; 1 riga JSON su stdout. Costanti VERSION/UPDATE_REPO iniettate dal generatore |
 | `package/restore.sh` | Wrapper: `exec python3 .../backend.py restore` (chiamato da ExecStartPost e dall'unit) |

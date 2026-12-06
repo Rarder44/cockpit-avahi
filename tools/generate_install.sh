@@ -39,6 +39,12 @@ files=(
     package/main.js
     package/style.css
     package/icon.svg
+    package/fonts/RedHatText-Regular.woff2
+    package/fonts/RedHatText-Medium.woff2
+    package/fonts/RedHatText-Bold.woff2
+    package/fonts/RedHatDisplay-Regular.woff2
+    package/fonts/RedHatDisplay-Medium.woff2
+    package/fonts/RedHatDisplay-Bold.woff2
     package/backend.py
     package/restore.sh
     units/cockpit-avahi-restore.service

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Verifica gli artifact di rilascio generati da tools/generate_install.sh:
-#   1. zip: lista esatta dei 9 file, contenuto byte-identico alle sorgenti
+#   1. zip: lista esatta dei 15 file, contenuto byte-identico alle sorgenti
 #      (backend.py: confronto con sorgente + iniezione simulata);
 #   2. install.sh: stabile tra release — generare con due versioni diverse
 #      produce lo stesso script tranne le righe VERSION/REPO;
@@ -21,8 +21,12 @@ import re, sys, zipfile
 zf = zipfile.ZipFile("dist/cockpit-avahi-v99.zip")
 src_files = [
     "package/manifest.json", "package/index.html", "package/main.js",
-    "package/style.css", "package/icon.svg", "package/backend.py",
-    "package/restore.sh", "units/cockpit-avahi-restore.service",
+    "package/style.css", "package/icon.svg",
+    "package/fonts/RedHatText-Regular.woff2", "package/fonts/RedHatText-Medium.woff2",
+    "package/fonts/RedHatText-Bold.woff2", "package/fonts/RedHatDisplay-Regular.woff2",
+    "package/fonts/RedHatDisplay-Medium.woff2", "package/fonts/RedHatDisplay-Bold.woff2",
+    "package/backend.py", "package/restore.sh",
+    "units/cockpit-avahi-restore.service",
     "units/avahi-daemon.service.d/cockpit-avahi.conf",
 ]
 names = sorted(n for n in zf.namelist() if not n.endswith("/"))

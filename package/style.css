@@ -1,6 +1,42 @@
 /* Stile pagina mDNS (Avahi). Classi proprie, dipendenze minime dal tema. */
 
+/* Font Red Hat: gli stessi file che cockpit usa (li copiamo da
+   @patternfly/patternfly/assets/fonts, come fa la build di cockpit).
+   Autocontenuti nella pagina: base1/cockpit.css non esiste piu' nei cockpit
+   recenti, quindi il font non puo' dipendere da un file di cockpit (issue 16). */
+@font-face {
+    font-family: "RedHatText";
+    src: url("fonts/RedHatText-Regular.woff2") format("woff2");
+    font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: "RedHatText";
+    src: url("fonts/RedHatText-Medium.woff2") format("woff2");
+    font-weight: 500; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: "RedHatText";
+    src: url("fonts/RedHatText-Bold.woff2") format("woff2");
+    font-weight: 700; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: "RedHatDisplay";
+    src: url("fonts/RedHatDisplay-Regular.woff2") format("woff2");
+    font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: "RedHatDisplay";
+    src: url("fonts/RedHatDisplay-Medium.woff2") format("woff2");
+    font-weight: 500; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: "RedHatDisplay";
+    src: url("fonts/RedHatDisplay-Bold.woff2") format("woff2");
+    font-weight: 700; font-style: normal; font-display: swap;
+}
+
 .avahi-page {
+    font-family: "RedHatText", "Helvetica Neue", Helvetica, Arial, sans-serif;
     --fg: #151515;
     --muted: #6a6c6e;
     --border: #d2d2d4;
@@ -26,6 +62,7 @@
     margin-bottom: 0.5rem;
 }
 .page-head h1 {
+    font-family: "RedHatDisplay", "Helvetica Neue", Helvetica, Arial, sans-serif;
     font-size: 22px;
     font-weight: 600;
     margin: 0.5rem 0;
