@@ -133,11 +133,23 @@ def main():
         check("hosts-line-removed", "printer.local" not in htext, htext)
         check("remove-service-gone", not os.path.exists(os.path.join(svcs, "cockpit-avahi-printer.service")))
 
-        # 6g) validazione: ip male / name solo / type senza port / port+txt senza type
+        # 6g) name-only = segnaposto: si salva, non pubblica nulla (issue 21)
+        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "A"}))
+        check("save-nameonly-ok", r["ok"], str(r))
+        check("save-nameonly-no-service",
+              not os.path.exists(os.path.join(svcs, "cockpit-avahi-A.service")))
+        hosts_before = open(HOSTS).read()
+        r, _ = run(state, svcs, conf, "list")
+        a = [s for s in r["services"] if s["name"] == "A"][0]
+        check("save-nameonly-list",
+              a["ip"] is None and a["type"] is None and a["port"] is None, str(r))
+        check("save-nameonly-hosts-untouched", open(HOSTS).read() == hosts_before)
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "A"}))
+        check("save-nameonly-remove", r["ok"], str(r))
+
+        # 6h) validazione: ip male / type senza port / port+txt senza type
         r, _ = run(state, svcs, conf, "save", json.dumps({"name": "A", "ip": "999.1.1.1"}))
         check("save-badip", not r["ok"], str(r))
-        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "A"}))
-        check("save-nameonly", not r["ok"], str(r))
         r, _ = run(state, svcs, conf, "save", json.dumps({"name": "A", "type": "_http._tcp"}))
         check("save-type-no-port", not r["ok"], str(r))
         r, _ = run(state, svcs, conf, "save", json.dumps(

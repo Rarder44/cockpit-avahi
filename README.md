@@ -79,7 +79,7 @@ bash tools/generate_install.sh -V 5 -R owner/repo   # with version/repo injected
 ## Usage
 
 1. Open `https://localhost:9090/cockpit-avahi/` (menu **System > mDNS (Avahi)**).
-2. In the **mDNS** tab, add entries: name (max 63 chars, e.g. `WebServer`), optional IP address (empty = this machine), optional type (e.g. `_http._tcp`); when a type is set, port (required) and TXT records (one per line, `key=value`) become enabled. At least one of IP / type must be given.
+2. In the **mDNS** tab, add entries: name (max 63 chars, e.g. `WebServer`), optional IP address, optional type (e.g. `_http._tcp`); when a type is set, port (required) and TXT records (one per line, `key=value`) become enabled. A name-only entry is kept as a placeholder: it publishes nothing until you add an IP and/or a type to it (avahi has no way to publish a bare name).
 3. In the **Settings** tab, tick **Use IPv4** / **Use IPv6** and save: the config file is updated and avahi is restarted (only if the daemon is running).
 4. Verify from the terminal with `avahi-browse _http._tcp` or `avahi-resolve -n <name>.local`.
 

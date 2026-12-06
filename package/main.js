@@ -292,9 +292,6 @@ function formValue() {
 async function saveService() {
     const args = formValue();
     if (!args.name) { setNotice("err", "Enter a name."); render(); return; }
-    if (!args.ip && !args.type) {
-        setNotice("err", "Specify at least an IP address or a type."); render(); return;
-    }
     if (args.type && (args.port == null || isNaN(args.port))) {
         setNotice("err", "Port is required when a type is set."); render(); return;
     }

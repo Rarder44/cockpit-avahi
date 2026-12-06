@@ -11,7 +11,10 @@
 
 ## File di avahi
 - Entry = **nome + (IP e/o type)** — il nome è la chiave UNICA (stesso nome
-  salvato di nuovo = aggiornamento in place; issue 20).
+  salvato di nuovo = aggiornamento in place; issue 20). IP e type sono ENTRAMBI
+  opzionali: un entry name-only è un segnaposto che non pubblica nulla finché
+  non gli si aggiunge IP e/o type (avahi non sa pubblicare un nome nudo;
+  issue 21).
 - `.service` (`/etc/avahi/services/cockpit-avahi-<slug>.service`, solo prefix
   nostri) esiste **solo se l'entry ha un type** — avahi non sa pubblicare un
   servizio senza type. Il daemon watcha questa dir con inotify (main.c) →

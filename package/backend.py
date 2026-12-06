@@ -236,8 +236,10 @@ def sync_hosts(state, extra_old_lines=None):
 
 def validate_entry(name, ip, service_type, port, txt):
     # Entry = nome + (ip e/o type). Avahi non sa pubblicare una .service
-    # senza type: senza type l'unica cosa pubblicabile è la riga hosts
-    # name.local -> IP (static-hosts, man avahi.hosts(5)).
+    # senza type né una riga hosts senza IP: senza type l'unica cosa
+    # pubblicabile è la riga hosts name.local -> IP (man avahi.hosts(5)).
+    # Entry name-only = segnaposto salvato nello stato, non pubblica
+    # nulla finché non gli si aggiunge IP e/o type (issue 21).
     if not isinstance(name, str) or not NAME_RE.match(name):
         return err("Invalid name: use 1-63 alphanumeric characters, dot, dash or underscore.")
     if ip is not None:
@@ -254,11 +256,10 @@ def validate_entry(name, ip, service_type, port, txt):
     if service_type is not None and isinstance(service_type, str) and not service_type.strip():
         service_type = None
     if service_type is None:
-        # Senza type niente port/txt (non avrebbe senso) e serve un IP.
+        # Senza type niente port/txt (non avrebbe senso). IP opzionale:
+        # senza IP l'entry è un segnaposto (issue 21).
         if port not in (None, "") or (txt or []):
             return err("Port and TXT records need a type.")
-        if ip is None:
-            return err("Specify at least an IP address or a type.")
         return {"ok": True, "name": name, "ip": ip, "type": None, "port": None, "txt": []}
     if not isinstance(service_type, str) or not TYPE_RE.match(service_type):
         return err("Invalid type: format _name._tcp or _name._udp (e.g. _http._tcp).")

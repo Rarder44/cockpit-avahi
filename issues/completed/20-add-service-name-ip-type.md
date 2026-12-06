@@ -81,3 +81,10 @@ Release **v20** (tag `v20`, action come da issue 14).
   v20 dalla pagina (banner) DOPO aver riparatato il conf (issue 19) e avviato
   avahi-daemon. Stato vecchio (v15+): le entry esistenti hanno `type` e nessun
   `ip` → compaiono in tabella con IP "—"; tutto resta funzionante.
+
+## Follow-up (v21, issue 21)
+
+L'utente voleva poter salvare SOLO il nome (IP vuoto + type = dash) senza
+errore. Vincolo "almeno uno di ip/type" rimosso (backend `validate_entry` +
+pre-check JS): entry name-only = segnaposto nello stato, non pubblica nulla
+(avahi non sa pubblicare un nome nudo — avahi/avahi#319).
