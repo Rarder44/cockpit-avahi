@@ -28,23 +28,23 @@ function api(cmd, args) {
     const argv = ["python3", BACKEND, cmd];
     if (args !== undefined)
         argv.push(JSON.stringify(args));
-    return new Promise((resolve, reject) => {
-        let out = "";
-        let errOut = "";
-        const proc = cockpit.spawn(argv, { superuser: "require" });
-        proc.onmessage = (msg) => { out += msg; };
-        // stderr non va mescolato all'output JSON: romperebbe il JSON.parse.
-        proc.onmessageerror = (msg) => { errOut += msg; };
-        proc.then(() => {
+    // L'API cockpit.spawn non ha onmessage: lo stdout arriva in then(data).
+    // err:"message" mette lo stderr nel messaggio d'errore (non mescolato a stdout).
+    return cockpit.spawn(argv, { superuser: "require", err: "message" })
+        .then(data => {
             try {
-                resolve(JSON.parse(out));
+                return JSON.parse(data);
             } catch (e) {
-                const raw = out.trim() ? out.trim().slice(0, 300) : "(empty)";
-                const rawErr = errOut.trim() ? " | stderr: " + errOut.trim().slice(0, 300) : "";
-                reject(new Error("invalid response from backend: " + raw + rawErr));
+                const raw = String(data).trim();
+                throw new Error("invalid response from backend: " + (raw ? raw.slice(0, 300) : "(empty)"));
             }
-        }).catch((e) => reject(e));
-    });
+        })
+        .catch(e => {
+            // e.message contiene lo stderr del backend (err:"message"); i miei errori di parse passano intatti.
+            if (e && e.message && e.message.startsWith("invalid response from backend"))
+                throw e;
+            throw new Error((e && e.message) || String(e));
+        });
 }
 
 // ===== Stato UI =====
