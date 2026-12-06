@@ -17,6 +17,7 @@ let avahi = { running: false, enabled: false };
 let settings = { ipv4: true, ipv6: true, wide_area: false };
 let tab = "mdns";
 let formOpen = false;
+let editing = null;     // nome completo (name.domain) dell'entry in modifica, o null = add
 let busy = false;
 let update = null;        // {available, installed, latest} — banner aggiornamento
 let checkStatus = null;  // {text|error} — stato del check versione (visibile in pagina)
@@ -109,45 +110,61 @@ function mdnsPanel() {
     </section>`;
 }
 
+// Icone inline 16x16, stroke=currentColor (zero dipendenze esterne).
+const ICON_EDIT = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>';
+const ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>';
+
 function serviceForm() {
     // Type di default = "-" (non impostato): solo name+IP va in /etc/avahi/hosts,
     // il .service (port/TXT) esiste solo con un type (avahi non sa fare l'altro).
-    const typeOpts = `<option value="">-</option>` +
-        COMMON_TYPES.map(t => `<option value="${t}">${t}</option>`).join("");
+    // Modalità edit (editing != null): il form si precompila dall'entry e
+    // name/domain restano SBLOCCATI NO → disabled: il nome completo è la chiave
+    // unica dei file (riga hosts + filename .service, upsert per chiave).
+    // Rinominare = remove + add (issue 29).
+    const e = editing ? services.find(s => s.name === editing) : null;
+    const curType = e ? e.type : null;
+    const selType = curType && !COMMON_TYPES.includes(curType) ? "__custom__" : (curType || "");
+    const typeOpts = `<option value="" ${selType === "" ? "selected" : ""}>-</option>` +
+        COMMON_TYPES.map(t => `<option value="${t}" ${selType === t ? "selected" : ""}>${t}</option>`).join("");
+    const shortName = e ? e.name.split(".")[0] : "";
     return `<div class="card form-card">
-        <h3>New mDNS service</h3>
+        <h3>${e ? "Edit service" : "New mDNS service"}</h3>
         <div class="row2">
             <label>Name
-                <input id="f-name" type="text" placeholder="e.g. Webserver" maxlength="63" />
+                <input id="f-name" type="text" placeholder="e.g. Webserver" maxlength="63"
+                    value="${esc(shortName)}" ${e ? "disabled" : ""} />
             </label>
             <label>Domain <span class="muted">(default: local)</span>
-                <input id="f-domain" type="text" placeholder="local" value="local" maxlength="253" />
+                <input id="f-domain" type="text" placeholder="local" maxlength="253"
+                    value="${esc(e ? e.domain : "local")}" ${e ? "disabled" : ""} />
             </label>
         </div>
         <label>IP address <span class="muted">(optional — empty: this machine)</span>
-            <input id="f-ip" type="text" placeholder="e.g. 192.168.1.50" />
+            <input id="f-ip" type="text" placeholder="e.g. 192.168.1.50"
+                value="${esc(e && e.ip ? e.ip : "")}" />
         </label>
         <label class="check" title="Publishes the name → IP mapping with avahi-publish-address -R: no reverse (PTR) record is published and no reverse collision check is done. Use it to give several names to the same IP (the default machine hostname already owns the reverse record). Needs an IP address. Handled by the cockpit-avahi-noreverse service, which starts after avahi-daemon and follows its restarts.">
-            <input id="f-noreverse" type="checkbox" />
+            <input id="f-noreverse" type="checkbox" ${e && e.noreverse ? "checked" : ""} />
             No reverse <span class="muted">(-R, needs an IP address)</span>
         </label>
         <div class="row2">
             <label>Type
                 <select id="f-type">
                     ${typeOpts}
-                    <option value="__custom__">custom…</option>
+                    <option value="__custom__" ${selType === "__custom__" ? "selected" : ""}>custom…</option>
                 </select>
             </label>
             <label>Port
-                <input id="f-port" type="number" min="1" max="65535" placeholder="8080" disabled />
+                <input id="f-port" type="number" min="1" max="65535" placeholder="8080"
+                    value="${e && e.port != null ? esc(e.port) : ""}" disabled />
             </label>
         </div>
         <label id="f-type-custom-wrap" class="hidden">
             Type custom
-            <input id="f-type-custom" type="text" placeholder="_name._tcp" />
+            <input id="f-type-custom" type="text" placeholder="_name._tcp" value="${esc(selType === "__custom__" ? curType : "")}" />
         </label>
         <label>TXT records <span class="muted">(one per line, key=value)</span>
-            <textarea id="f-txt" rows="3" placeholder="path=/&#10;ext=1" disabled></textarea>
+            <textarea id="f-txt" rows="3" placeholder="path=/&#10;ext=1" disabled>${esc(e ? (e.txt || []).join("\n") : "")}</textarea>
         </label>
         <div class="form-actions">
             <button id="f-save" class="btn primary" ${busy ? "disabled" : ""}>Save</button>
@@ -166,7 +183,10 @@ function servicesTable() {
             <td>${s.type ? esc(s.type) : "<i>—</i>"}</td>
             <td>${s.port != null ? esc(s.port) : "<i>—</i>"}</td>
             <td class="txt">${(s.txt || []).map(esc).join(", ") || "<i>—</i>"}</td>
-            <td><button class="btn danger" data-del="${esc(s.name)}">Remove</button></td>
+            <td class="row-actions">
+                <button class="btn icon" data-edit="${esc(s.name)}" title="Edit">${ICON_EDIT}</button>
+                <button class="btn icon danger" data-del="${esc(s.name)}" title="Remove">${ICON_TRASH}</button>
+            </td>
         </tr>`).join("");
     return `<table class="svc-table">
         <thead><tr><th>Name</th><th>IP</th><th>Type</th><th>Port</th><th>TXT</th><th></th></tr></thead>
@@ -208,7 +228,7 @@ function noticeBox() {
 
 function attachEvents() {
     document.querySelectorAll(".tab").forEach(b => {
-        b.onclick = () => { tab = b.dataset.tab; formOpen = false; render(); };
+        b.onclick = () => { tab = b.dataset.tab; formOpen = false; editing = null; render(); };
     });
     document.getElementById("btn-refresh").onclick = refresh;
     document.getElementById("btn-check-ver").onclick = checkUpdate;
@@ -222,7 +242,11 @@ function attachEvents() {
 
     const add = document.getElementById("btn-add");
     if (add)
-        add.onclick = () => { formOpen = true; render(); };
+        add.onclick = () => { editing = null; formOpen = true; render(); };
+
+    document.querySelectorAll("[data-edit]").forEach(b => {
+        b.onclick = () => { editing = b.dataset.edit; formOpen = true; render(); };
+    });
 
     const fType = document.getElementById("f-type");
     if (fType) {
@@ -236,7 +260,7 @@ function attachEvents() {
         fCustom.oninput = syncFormEnabled;   // type custom digitato → abilita port/TXT
         toggleCustom();
         document.getElementById("f-save").onclick = saveService;
-        document.getElementById("f-cancel").onclick = () => { formOpen = false; render(); };
+        document.getElementById("f-cancel").onclick = () => { formOpen = false; editing = null; render(); };
     }
 
     document.querySelectorAll("[data-del]").forEach(b => {
@@ -318,6 +342,7 @@ async function saveService() {
         if (r.note) setNotice("err", r.note);
         else setNotice("ok", r.message);
         formOpen = false;
+        editing = null;
         await reloadLists();
     } catch (e) {
         setNotice("err", String(e.message || e));

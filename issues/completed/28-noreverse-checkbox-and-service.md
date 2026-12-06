@@ -65,3 +65,6 @@ collisioni del daemon. Correzione di progetto (vedi sopra): marker inline
 → commento completo, altrimenti collisione forward daemon vs processo -R.
 Test 83/83 backend + test_install ok + smoke script con fake
 avahi-publish-address (OK/FAILED/casi vuoti).
+
+## Stato
+Completato (v29, commit 34417d3): 83/83 test. Spostato in completed insieme a 29.

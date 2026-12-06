@@ -118,6 +118,8 @@
 .btn.primary:hover:not(:disabled) { background: #059; }
 .btn.danger { color: #b02a2a; border-color: #e0b3b3; }
 .btn.danger:hover:not(:disabled) { background: #fbecec; }
+.btn.icon { padding: 5px 8px; line-height: 0; }   /* icone inline (issue 29) */
+.btn.icon svg { display: block; }
 .btn:disabled { opacity: 0.5; cursor: default; }
 
 /* Card / form */
@@ -163,6 +165,8 @@ label.check input { width: auto; margin: 0; }
 }
 .svc-table th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
 .svc-table .txt { color: var(--muted); }
+.svc-table .row-actions { white-space: nowrap; }
+.svc-table .row-actions .btn.icon { margin-left: 0.3rem; }
 .empty { color: var(--muted); padding: 1rem 0; }
 
 /* Stato check aggiornamento */
