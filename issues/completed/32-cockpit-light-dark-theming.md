@@ -35,4 +35,19 @@ cockpit in entrambi i temi.
 3. Zero dipendenze esterne (niente scss/webpack).
 
 ## Fatto
-(da compilare)
+- `main.js`: blocco tema in cima (IIFE): replica fedele di cockpit
+  `pkg/lib/cockpit-dark-theme.ts` (verificato contro il sorgente master):
+  classe `pf-v6-theme-dark` su `<html>`, driver localStorage `shell:style`
+  (auto/dark/light) + `prefers-color-scheme` + eventi `cockpit-style`/
+  `storage`/mq-change. Lo switcher del shell lo fa seguire live.
+- `style.css`: palette light invariata (aggiunte --danger/--input-bg/
+  --btn-bg/--btn-hover) + blocco dark in fondo (valori PatternFly scuri,
+  selettore `html.pf-v6-theme-dark`). Sfondi pagina restano trasparenti
+  (il cockpit passa da solo), font invariato (già quello di cockpit).
+  `color-scheme: light/dark` per i controlli nativi. ⚠ hardcoded #c0392b
+  in main.js → classe `.ico-warn`.
+- `tools/test_theme.js`: 9/9 (estrae l'IIFE e la gira in vm con stub DOM).
+- Docs: 02/05/README aggiornati.
+
+Nota: verifica VISIVA va fatta su una VM (tema dark dal menu di cockpit)
+— qui niente browser.

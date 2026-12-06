@@ -37,22 +37,34 @@
 
 .avahi-page {
     font-family: "RedHatText", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    /* Palette LIGHT (default). I valori dark sono in fondo al file (issue 32).
+       NB: --bg-page non viene usato: la pagina e' trasparente e il sfondo
+       cockpit (light/dark) passa da solo, cosi' come font e sfondi delle card
+       dei panel stock. */
     --fg: #151515;
     --muted: #6a6c6e;
     --border: #d2d2d4;
     --bg-card: #fff;
     --bg-page: #f5f5f7;
     --primary: #06c;
+    --danger: #b02a2a;
     --ok-bg: #e7f7e7;
     --ok-fg: #1e5631;
     --err-bg: #fdecec;
     --err-fg: #7a1c1c;
+    --input-bg: #fff;
+    --btn-bg: #fff;
+    --btn-hover: #f0f0f2;
     max-width: 960px;
     margin: 0 auto;
     padding: 1rem 1.5rem 3rem;
     color: var(--fg);
     font-size: 14px;
 }
+
+/* color-scheme per i controlli nativi (select/calendari/scrollbar). */
+html { color-scheme: light; }
+html.pf-v6-theme-dark { color-scheme: dark; }
 
 /* Header */
 .page-head {
@@ -71,6 +83,7 @@
 
 /* Variante badge grigia (issue 28): entry "-R" pubblicata dal publisher, non dal daemon */
 .badge.nr { background: #e8eaed; color: #444; }
+.ico-warn { color: var(--danger); }   /* icona ⚠ (main.js) */
 
 .badge {
     display: inline-block;
@@ -113,10 +126,10 @@
     cursor: pointer;
     font-size: 13px;
 }
-.btn:hover:not(:disabled) { background: #f0f0f2; }
+.btn:hover:not(:disabled) { background: var(--btn-hover); }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 .btn.primary:hover:not(:disabled) { background: #059; }
-.btn.danger { color: #b02a2a; border-color: #e0b3b3; }
+.btn.danger { color: var(--danger); border-color: #e0b3b3; }
 .btn.danger:hover:not(:disabled) { background: #fbecec; }
 .btn.icon { padding: 5px 8px; line-height: 0; }   /* icone inline (issue 29) */
 .btn.icon svg { display: block; }
@@ -141,7 +154,8 @@ input[type=text], input[type=number], select, textarea {
     border-radius: 4px;
     font-size: 13px;
     box-sizing: border-box;
-    background: #fff;
+    background: var(--input-bg);
+    color: var(--fg);
 }
 input:focus, select:focus, textarea:focus {
     outline: 2px solid var(--primary);
@@ -171,7 +185,7 @@ label.check input { width: auto; margin: 0; }
 
 /* Stato check aggiornamento */
 .check-status { color: var(--muted); font-size: 12px; margin: 0 0 0.5rem; }
-.check-status.err { color: #b02a2a; }
+.check-status.err { color: var(--danger); }
 
 /* Pulsante versione (in alto a destra, click = re-check) */
 .ver-btn { color: var(--muted); font-size: 12px; }
@@ -200,3 +214,34 @@ label.check input { width: auto; margin: 0; }
 }
 .notice.ok { background: var(--ok-bg); color: var(--ok-fg); }
 .notice.err { background: var(--err-bg); color: var(--err-fg); }
+
+/* ===== Tema DARK (issue 32) =====
+   pf-v6-theme-dark la mette <html> il blocco theme() in main.js: stessa
+   classe e stessi driver (localStorage shell:style, prefers-color-scheme,
+   eventi cockpit-style/storage) che cockpit usa sulle sue page (pkg/lib/
+   cockpit-dark-theme.ts). Qui solo i valori scuri PatternFly: background
+   pagina resta trasparente (il sfondo cockpit e' gia' dark), font invariato. */
+html.pf-v6-theme-dark .avahi-page {
+    --fg: #fff;
+    --muted: rgba(255, 255, 255, 0.7);
+    --border: rgba(255, 255, 255, 0.3);
+    --bg-card: #212121;
+    --danger: #ff8787;
+    --ok-bg: rgba(44, 144, 68, 0.35);
+    --ok-fg: #8ce99a;
+    --err-bg: rgba(255, 82, 82, 0.15);
+    --err-fg: #ff8787;
+    --input-bg: #151515;
+    --btn-bg: #212121;
+    --btn-hover: #2c2c2c;
+}
+html.pf-v6-theme-dark .badge.nr { background: #3a3a3c; color: #d2d2d4; }
+html.pf-v6-theme-dark .badge.off { background: #2c2c2e; color: rgba(255, 255, 255, 0.7); }
+html.pf-v6-theme-dark .btn { background: var(--btn-bg); }
+html.pf-v6-theme-dark .btn.danger { border-color: rgba(255, 82, 82, 0.5); }
+html.pf-v6-theme-dark .btn.danger:hover:not(:disabled) { background: rgba(255, 82, 82, 0.15); }
+html.pf-v6-theme-dark .update-banner {
+    background: rgba(255, 196, 0, 0.12);
+    border-color: rgba(255, 196, 0, 0.4);
+    color: #ffd666;
+}

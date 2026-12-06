@@ -6,7 +6,7 @@ Repo GitHub: https://github.com/Rarder44/cockpit-avahi · Token auth: `.creds/gi
 |---|---|
 | `package/manifest.json` | Manifest package cockpit (menu, requires, CSP) |
 | `package/index.html` | Pagina cockpit: carica base1/cockpit.js + main.js (stili/font autocontenuti, issue 16) |
-| `package/main.js` | UI vanilla JS: 2 tab, chiama backend via cockpit.spawn, render table/form, banner auto-update. Per riga: edit (icona penna, form precompilato, name/domain fissi = chiave dei file, issue 29) + remove (icona cestino) |
+| `package/main.js` | UI vanilla JS: 2 tab, chiama backend via cockpit.spawn, render table/form, banner auto-update. Per riga: edit (icona penna, form precompilato, name/domain modificabili = rename con 'old', issue 29/31) + remove (icona cestino). Blocco tema in cima (issue 32): replica di cockpit-dark-theme.ts, classe pf-v6-theme-dark su <html> |
 | `package/style.css` | Stili pagina (tab, form, alert) + @font-face font Red Hat (issue 16) |
 | `package/fonts/*.woff2` | Font RedHatText/RedHatDisplay (Regular/Medium/Bold), gli stessi di cockpit (da @patternfly/patternfly); necessari perché base1/cockpit.css non esiste piu' nei cockpit recenti (issue 16) |
 | `package/fonts/OFL.txt` | Licenza SIL OFL 1.1 dei font (repo ufficiale RedHatOfficial/RedHatFont); NON copiato dall'installer (è documentazione, non file da installare) |
@@ -23,6 +23,7 @@ Repo GitHub: https://github.com/Rarder44/cockpit-avahi · Token auth: `.creds/gi
 | `tools/generate_install.sh` | Genera dist/install.sh + dist/cockpit-avahi-v<ver>.zip (staging + iniezione VERSION/UPDATE_REPO in backend.py + python3 -m zipfile). Opzioni `-V <ver>` e `-R <owner/repo>` |
 | `.github/workflows/release.yml` | Su push su main: bump versione (ultimo RELEASE +1, da `gh api` autenticato con retry 3 + guard), rigenera install.sh + zip con -V/-R, pubblica GitHub Release con entrambi gli asset |
 | `tools/test_backend.py` | Test piccolo di backend.py (save/list/remove/set-settings/restore/restore-files/update-check/update) su sandbox locale |
+| `tools/test_theme.js` | Test del blocco tema di main.js (issue 32): estrae l'IIFE e la gira in vm con stub di DOM: auto/esplicito × sistema, eventi storage/cockpit-style/mq-change |
 | `tools/test_install.sh` | Verifica: contenuto zip byte-identico a package/ + units/ (backend.py iniettato), install.sh stabile tra versioni (differenza solo VERSION/REPO), sintassi ok |
 | `tools/gh_secret.py` | Imposta il secret Actions `CI_PAT` (cifra con pynacl `crypto_box_seal` + base64; usare venv /tmp/ghsec_venv con pynacl; key_id come STRINGA) |
 | `README.md` | Uso + installazione |

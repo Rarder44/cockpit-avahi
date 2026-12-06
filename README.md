@@ -14,6 +14,7 @@ Repository: <https://github.com/Rarder44/cockpit-avahi>
     - **name + type** → a `.service` mDNS service; with **IP as well** it pins the name to that address.
   - **Settings** tab: edit avahi settings — **Use IPv4** / **Use IPv6** (`use-ipv4`/`use-ipv6` in the [server] section) and **Enable wide area** (`enable-wide-area` in the [publish] section, default off) in `/etc/avahi/avahi-daemon.conf`.
 - Each entry with a type is written as a `.service` file in `/etc/avahi/services/` (the addon only ever creates/removes files prefixed with `cockpit-avahi-*`: other people's `.service` files are never touched). IP mappings are one exact line per entry in `/etc/avahi/hosts`; other lines in that file are never touched.
+- **Follows the cockpit theme**: the page tracks light/dark exactly like cockpit's own pages (same `pf-v6-theme-dark` class on `<html>`, driven by the shell's theme switcher, `prefers-color-scheme`, or both) — no separate setting.
 - **The files are the state**: there is no separate state file — the table shows exactly what is in `/etc/avahi/hosts` (one `IP name` line per entry) and the addon's `.service` files (type/port/TXT), and save/remove edit those files directly. Anything you put in `/etc/avahi/hosts` by hand shows up in the table and gets published by avahi.
 
 ## Requirements

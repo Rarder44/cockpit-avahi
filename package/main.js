@@ -23,6 +23,36 @@ let update = null;        // {available, installed, latest} — banner aggiornam
 let checkStatus = null;  // {text|error} — stato del check versione (visibile in pagina)
 let ver = { installed: "?" }; // versione installata (pulsante in alto a destra)
 
+// ===== Tema light/dark (issue 32) =====
+// Replica minimale di cockpit pkg/lib/cockpit-dark-theme.ts, che gira in
+// OGNI document di pagina (le page built lo importano "once per page"): la
+// classe pf-v6-theme-dark su <html> è driver del CSS dark qui sotto. Driver:
+// localStorage "shell:style" (auto/dark/light, scritto dallo switcher shell)
+// + prefers-color-scheme + CustomEvent cockpit-style (switcher shell)
+// + evento storage. Shell e page sono same-origin, quindi funziona così.
+(function theme() {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    function dark() {
+        const style = localStorage.getItem("shell:style") || "auto";
+        if (style === "dark") return true;
+        if (style === "light") return false;
+        return mq.matches;
+    }
+    function apply() {
+        document.documentElement.classList.toggle("pf-v6-theme-dark", dark());
+    }
+    apply();
+    window.addEventListener("storage", e => {
+        if (e.key === "shell:style") apply();
+    });
+    // Come cockpit: CustomEvent dall'event bus del shell (detail.style può
+    // anche mancare → rileggiamo localStorage, che è lo stesso fallback loro).
+    window.addEventListener("cockpit-style", e => {
+        if (e instanceof CustomEvent) apply();
+    });
+    mq.addEventListener("change", apply);
+})();
+
 // ===== Backend =====
 
 function api(cmd, args) {
@@ -178,7 +208,7 @@ function servicesTable() {
         return `<p class="empty">No mDNS services defined.</p>`;
     const rows = services.map(s => `
         <tr>
-            <td>${s.error ? `<span title="${esc(s.error)}" style="color:#c0392b">&#9888; </span>` : ""}${esc(s.name)}${s.noreverse ? ` <span class="badge nr" title="No reverse: published by the cockpit-avahi-noreverse service (avahi-publish-address -R), not by avahi-daemon">-R</span>` : ""}</td>
+            <td>${s.error ? `<span title="${esc(s.error)}" class="ico-warn">&#9888; </span>` : ""}${esc(s.name)}${s.noreverse ? ` <span class="badge nr" title="No reverse: published by the cockpit-avahi-noreverse service (avahi-publish-address -R), not by avahi-daemon">-R</span>` : ""}</td>
             <td>${s.ip ? esc(s.ip) : "<i>—</i>"}</td>
             <td>${s.type ? esc(s.type) : "<i>—</i>"}</td>
             <td>${s.port != null ? esc(s.port) : "<i>—</i>"}</td>
