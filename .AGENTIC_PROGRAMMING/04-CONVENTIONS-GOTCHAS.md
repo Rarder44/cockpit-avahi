@@ -9,6 +9,17 @@
 - `restore` deve essere sempre idempotente ed exit 0: è chiamato da systemd.
 
 ## Gotchas
+- **Le entry "-R" sono righe hosts COMMENTATE** (issue 26/28):
+  `#cockpit-avahi-noreverse IP nome`. È FONDAMENTALE che la riga sia un
+  commento completo: avahi stripa il `#...` (static-hosts.c,
+  `s[strcspn(s,"#\r\n")] = 0`) — un marker INLINE (`IP nome #marker`) lascerebbe
+  al daemon `IP nome` → il daemon pubblicherebbe lo STESSO nome del processo
+  -R → collisione FORWARD tra i due (uno dei due mollerebbe a caso). Commento
+  completo → il daemon non vede la riga, solo il processo -R pubblica.
+  Per lo stesso motivo `list` NON usa gli errori del daemon per le entry
+  `noreverse` (journal della unit publisher / pgrep sul processo).
+  Non cambiare la forma della riga senza rivedere
+  parse_hosts_file/write_hosts_line/publish-noreverse.sh.
 - avahi legge i .service in /etc/avahi/services (NON ricorsivamente, e NON da
   /usr/local/share — quella è solo la dir watchata via inotify per il reload;
   in pratica la dir "canonica" da usare è /etc/avahi/services).

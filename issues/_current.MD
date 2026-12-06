@@ -1,1 +1,1 @@
-# 26 — Più nomi per IP: collisione PTR inverso, --no-reverse (decidere A/B/C)
+# — (26/28 fatti; in attesa del test sull'utente: più nomi per IP con la flag No reverse)

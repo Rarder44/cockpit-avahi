@@ -127,6 +127,10 @@ function serviceForm() {
         <label>IP address <span class="muted">(optional — empty: this machine)</span>
             <input id="f-ip" type="text" placeholder="e.g. 192.168.1.50" />
         </label>
+        <label class="check" title="Publishes the name → IP mapping with avahi-publish-address -R: no reverse (PTR) record is published and no reverse collision check is done. Use it to give several names to the same IP (the default machine hostname already owns the reverse record). Needs an IP address. Handled by the cockpit-avahi-noreverse service, which starts after avahi-daemon and follows its restarts.">
+            <input id="f-noreverse" type="checkbox" />
+            No reverse <span class="muted">(-R, needs an IP address)</span>
+        </label>
         <div class="row2">
             <label>Type
                 <select id="f-type">
@@ -157,7 +161,7 @@ function servicesTable() {
         return `<p class="empty">No mDNS services defined.</p>`;
     const rows = services.map(s => `
         <tr>
-            <td>${s.error ? `<span title="${esc(s.error)}" style="color:#c0392b">&#9888; </span>` : ""}${esc(s.name)}</td>
+            <td>${s.error ? `<span title="${esc(s.error)}" style="color:#c0392b">&#9888; </span>` : ""}${esc(s.name)}${s.noreverse ? ` <span class="badge nr" title="No reverse: published by the cockpit-avahi-noreverse service (avahi-publish-address -R), not by avahi-daemon">-R</span>` : ""}</td>
             <td>${s.ip ? esc(s.ip) : "<i>—</i>"}</td>
             <td>${s.type ? esc(s.type) : "<i>—</i>"}</td>
             <td>${s.port != null ? esc(s.port) : "<i>—</i>"}</td>
@@ -297,6 +301,7 @@ function formValue() {
         type,
         port: type && portRaw !== "" ? parseInt(portRaw, 10) : null,
         txt,
+        noreverse: document.getElementById("f-noreverse").checked,
     };
 }
 

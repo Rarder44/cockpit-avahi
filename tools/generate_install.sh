@@ -48,7 +48,9 @@ files=(
     package/backend.py
     package/restore.sh
     package/restore-files.sh
+    package/publish-noreverse.sh
     units/cockpit-avahi-restore.service
+    units/cockpit-avahi-noreverse.service
     units/avahi-daemon.service.d/cockpit-avahi.conf
 )
 
@@ -174,22 +176,25 @@ do_install() {
     # updates/ e' la cache di install.sh della versione in carica: e' vecchia,
     # e install non cancella i file in eccesso, quindi si toglie esplicitamente.
     rm -rf "$DEST/updates"
-    for f in manifest.json index.html main.js style.css icon.svg backend.py restore.sh restore-files.sh; do
+    for f in manifest.json index.html main.js style.css icon.svg backend.py restore.sh restore-files.sh publish-noreverse.sh; do
         install -m 644 "$WORK/package/$f" "$DEST/$f"
     done
     # Font Red Hat (issue 16): cartella propria, copiata intera.
     install -d "$DEST/fonts"
     install -m 644 "$WORK"/package/fonts/*.woff2 "$DEST/fonts/"
-    chmod 755 "$DEST/restore.sh" "$DEST/restore-files.sh" "$DEST/backend.py"
+    chmod 755 "$DEST/restore.sh" "$DEST/restore-files.sh" "$DEST/backend.py" "$DEST/publish-noreverse.sh"
 
     # Unit systemd + drop-in.
     if have_systemd; then
         install -m 644 "$WORK/units/cockpit-avahi-restore.service" "$SYSTEMD_UNITS/"
+        install -m 644 "$WORK/units/cockpit-avahi-noreverse.service" "$SYSTEMD_UNITS/"
         mkdir -p "$SYSTEMD_UNITS/avahi-daemon.service.d"
         install -m 644 "$WORK/units/avahi-daemon.service.d/cockpit-avahi.conf" "$SYSTEMD_UNITS/avahi-daemon.service.d/"
         systemctl daemon-reload || true
         systemctl enable --now cockpit-avahi-restore || \
             echo "WARNING: could not enable cockpit-avahi-restore (try: systemctl enable --now cockpit-avahi-restore)"
+        systemctl enable --now cockpit-avahi-noreverse || \
+            echo "WARNING: could not enable cockpit-avahi-noreverse (try: systemctl enable --now cockpit-avahi-noreverse)"
     else
         echo "WARNING: systemd not available: restore units not installed."
     fi
@@ -204,8 +209,10 @@ do_install() {
 do_uninstall() {
     if have_systemd; then
         systemctl disable --now cockpit-avahi-restore 2>/dev/null || true
+        systemctl disable --now cockpit-avahi-noreverse 2>/dev/null || true
         rm -f "$SYSTEMD_UNITS/cockpit-avahi-restore.service"
         rm -f "$SYSTEMD_UNITS/avahi-daemon.service.d/cockpit-avahi.conf"
+        rm -f "$SYSTEMD_UNITS/cockpit-avahi-noreverse.service"
         systemctl daemon-reload || true
     fi
     rm -rf "$DEST"

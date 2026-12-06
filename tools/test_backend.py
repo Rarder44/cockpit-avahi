@@ -322,6 +322,36 @@ def main():
         check("restore-ok", r["ok"], str(r))
         check("restore-no-rewrite", not os.path.exists(ssh))
 
+        # 9b) issue 28: no-reverse — marker nella riga hosts, flag in list,
+        # rifiuto senza IP, niente marker con flag off, rimozione.
+        r, _ = run(state, svcs, conf, "save",
+                   json.dumps({"name": "Norev", "domain": "local",
+                               "ip": "192.168.1.50", "noreverse": True}))
+        check("noreverse-save", r["ok"], str(r))
+        h = open(HOSTS).read()
+        # riga = commento completo (avahi la ignora; la legge il publisher)
+        check("noreverse-marker",
+              "#cockpit-avahi-noreverse 192.168.1.50 Norev.local" in h, h)
+        r, _ = run(state, svcs, conf, "list")
+        e = [s for s in r["services"] if s["name"] == "Norev.local"]
+        check("noreverse-list", r["ok"] and len(e) == 1
+              and e[0]["noreverse"] is True and e[0]["ip"] == "192.168.1.50",
+              str(r))
+        check("noreverse-no-marker-name",
+              not any("#" in s["name"] for s in r["services"]), str(r["services"]))
+        r, _ = run(state, svcs, conf, "save",
+                   json.dumps({"name": "Norev2", "domain": "local",
+                               "ip": "192.168.1.51", "noreverse": False}))
+        h = open(HOSTS).read()
+        check("noreverse-off-no-marker", "192.168.1.51 Norev2.local\n" in h, h)
+        r, _ = run(state, svcs, conf, "save",
+                   json.dumps({"name": "Norev3", "domain": "local",
+                               "noreverse": True}))
+        check("noreverse-noip-rejected", not r["ok"] and "IP" in r["error"], str(r))
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "Norev.local"}))
+        h = open(HOSTS).read()
+        check("noreverse-remove", "Norev.local" not in h and "192.168.1.50" not in h, h)
+
         # 10) auto-update: API release finta (file://) + install.sh finto
         marker = os.path.join(d, "marker_updated")
         fake_inst = os.path.join(d, "install_new.sh")

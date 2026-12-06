@@ -38,6 +38,22 @@
   --lines 2000` e riporta per nome l'ultima riga `Static host name X: ...`
   (es. "Local name collision" = nome già occupato in rete, avahi non
   pubblica; issue 22). UI: ⚠ con tooltip nella tabella.
+- **No reverse (issue 26/28)**: entry con checkbox "No reverse" (es.
+  più nomi per lo stesso IP, che altrimenti collidono sul PTR inverso
+  del hostname della macchina) NON sono pubblicati dal daemon: la riga hosts
+  si scrive comunque (files = state) come COMMENTO COMPLETO
+  `#cockpit-avahi-noreverse IP nome` → il daemon la ignora del tutto
+  (commento), la leggiamo noi per il publisher. La pubblica invece la unit
+  `cockpit-avahi-noreverse` (oneshot, RemainAfterExit, **PartOf=
+  avahi-daemon**: al boot dopo il daemon, stop/restart propagati) che
+  esegue `publish-noreverse.sh`: un `avahi-publish-address -R <nome> <ip>`
+  in BACKGROUND per riga marcata (processi paralleli, vivono nel cgroup
+  della unit, muoiono al suo stop). `save`/`remove` riavviano la unit se
+  il set no-reverse cambia (`sync_publisher`). `list` per le entry -R NON
+  mostra le collisioni del daemon (sono ATTESE: il daemon perde sempre
+  sul nome) ma l'errore dal journal della unit (collision/FAILED) o
+  "publisher not running" se il processo `avahi-publish-address -R` (cmdline
+  esatta, pgrep -fx) non gira. UI: badge "-R" nella riga della tabella.
 - Conf: `/etc/avahi/avahi-daemon.conf` [server] `use-ipv4=`/`use-ipv6=`
   (default implicito: yes). Modifica riga-per-riga, preserva il resto.
   - [publish] `enable-wide-area=` (default implicito: NO, issue 27 —

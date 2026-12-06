@@ -69,6 +69,9 @@
 }
 .muted { color: var(--muted); }
 
+/* Variante badge grigia (issue 28): entry "-R" pubblicata dal publisher, non dal daemon */
+.badge.nr { background: #e8eaed; color: #444; }
+
 .badge {
     display: inline-block;
     padding: 2px 10px;

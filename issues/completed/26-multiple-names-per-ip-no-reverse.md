@@ -71,3 +71,12 @@ limite: un nome per IP, extra via DNS)?
       startup/Reload, test)
 - [ ] Aggiornare 03-MECHANICS/04-CONVENTIONS-GOTCHAS con il meccanismo PTR
       (in entrambi i casi: è il gotcha più importante del progetto)
+
+## Esito
+
+Scelta C (utente, 2026-12-06): implementata in issue 28 (v29) — checkbox
+"No reverse" + riga hosts commentata + unit cockpit-avahi-noreverse
+(`avahi-publish-address -R`, PartOf=avahi-daemon). GOTCHA PTR documentato
+in 04-CONVENTIONS-GOTCHAS. In attesa del test sull'utente: più nomi per
+lo stesso IP con la flag.
+

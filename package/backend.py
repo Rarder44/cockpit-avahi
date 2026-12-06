@@ -48,6 +48,10 @@ NO_SYSTEMCTL = os.environ.get("AVAHI_COCKPIT_NO_SYSTEMCTL") == "1"
 
 FILE_PREFIX = "cockpit-avahi-"          # solo i file con questo prefix sono nostri
 UNIT = "avahi-daemon"
+PUB_UNIT = "cockpit-avahi-noreverse"    # publisher -R (issue 28), PartOf di avahi
+# Marker della riga hosts no-reverse: e' un COMMENT avahi (il daemon stripa il
+# '#' prima del tokenize — static-hosts.c) quindi la riga resta valida per lui.
+HOSTS_MARKER = "#cockpit-avahi-noreverse"
 
 # VERSION/UPDATE_REPO vengono iniettate da tools/generate_install.sh (-V/-R)
 # al momento della generazione di dist/install.sh. In dev restano i default.
@@ -143,9 +147,20 @@ def parse_hosts_file():
     seen = set()
     for line in lines:
         line = line.strip()
-        if not line or line.startswith("#"):
+        s = line.strip()
+        if not s:
             continue
-        tokens = line.split()
+        # Riga no-reverse (issue 28): COMMENTO completo con marker — avahi la
+        # ignora del tutto, la leggiamo noi per il publisher -R.
+        nr = False
+        if HOSTS_MARKER in s:
+            nr = True
+            s = s.replace(HOSTS_MARKER, "", 1).strip()
+            if not s:
+                continue
+        elif s.startswith("#"):
+            continue
+        tokens = s.split()
         if len(tokens) < 2:
             continue
         if _is_ip(tokens[0]):
@@ -158,7 +173,7 @@ def parse_hosts_file():
             if n in seen or not HOSTS_NAME_RE.match(n):
                 continue
             seen.add(n)
-            entries.append({"name": n, "ip": ip})
+            entries.append({"name": n, "ip": ip, "noreverse": nr})
     return entries
 
 
@@ -204,18 +219,21 @@ def load_entries():
     by_full = {}
     for e in parse_hosts_file():
         by_full[e["name"]] = {"name": e["name"], "ip": e["ip"],
-                              "type": None, "port": None, "txt": []}
+                              "type": None, "port": None, "txt": [],
+                              "noreverse": e["noreverse"]}
     for full, s in parse_services_dir().items():
         e = by_full.setdefault(full, {"name": full, "ip": None,
-                                     "type": None, "port": None, "txt": []})
+                                     "type": None, "port": None, "txt": [],
+                                     "noreverse": False})
         e.update(s)
     return list(by_full.values())
 
 
-def write_hosts_line(full, ip):
+def write_hosts_line(full, ip, noreverse=False):
     # Upsert della riga per 'full': rimuove le righe che contengono quel
-    # nome come hostname, poi aggiunge "IP full" (solo se ip). ip=None →
-    # semplice rimozione. Il resto del file non si tocca.
+    # nome come hostname, poi aggiunge "IP full" (solo se ip), con il marker
+    # no-reverse se la flag e' settata (issue 28). ip=None → semplice
+    # rimozione. Il resto del file non si tocca.
     try:
         with open(HOSTS_FILE) as f:
             lines = f.readlines()
@@ -223,7 +241,7 @@ def write_hosts_line(full, ip):
         lines = []
 
     def line_names(l):
-        t = l.split()
+        t = l.replace(HOSTS_MARKER, "", 1).split()
         if len(t) >= 2 and _is_ip(t[0]):
             return t[1:]
         if len(t) >= 2 and _is_ip(t[-1]):
@@ -232,11 +250,76 @@ def write_hosts_line(full, ip):
 
     kept = [l for l in lines if full not in line_names(l)]
     if ip:
-        kept.append(f"{ip} {full}\n")
+        # no-reverse: commento completo (marker + IP + nome) → avahi ignora
+        # la riga, la pubblica la unit cockpit-avahi-noreverse (issue 28).
+        kept.append((f"{HOSTS_MARKER} {ip} {full}" if noreverse
+                    else f"{ip} {full}") + "\n")
     if kept != lines:
         os.makedirs(os.path.dirname(HOSTS_FILE) or ".", exist_ok=True)
         with open(HOSTS_FILE, "w") as f:
             f.writelines(kept)
+
+
+# ===== Publisher no-reverse (issue 28) =====
+
+
+def publisher_entries():
+    # {nome: ip} delle righe hosts marcate no-reverse.
+    return {e["name"]: e["ip"] for e in parse_hosts_file() if e["noreverse"]}
+
+
+def sync_publisher(prev_nr):
+    # Il set no-reverse è cambiato → riavvia la unit publisher: i processi
+    # vecchi muoiono col cgroup della unit, i nuovi ripartono in parallelo.
+    # La unit è PartOf di avahi-daemon: segue i suoi stop/restart da sola.
+    if NO_SYSTEMCTL:
+        return None
+    now_nr = set(publisher_entries())
+    if now_nr == set(prev_nr):
+        return None
+    c, _ = run_systemctl(["is-active", PUB_UNIT])
+    verb = "restart" if c == 0 else "start"
+    c, o = run_systemctl([verb, PUB_UNIT])
+    if c != 0:
+        return f"no-reverse publisher: {verb} failed: {o}"
+    return None
+
+
+def publisher_alive(name, ip):
+    # Il processo no-reverse ha cmdline ESATTA
+    # "avahi-publish-address -R <nome> <ip>" → pgrep -fx sull'intera stringa.
+    if NO_SYSTEMCTL:
+        return True
+    pat = f"avahi-publish-address -R {re.escape(name)} {re.escape(ip)}"
+    try:
+        p = subprocess.run(["pgrep", "-fx", pat],
+                           capture_output=True, text=True, timeout=10)
+        return p.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return True   # non verificabile: meglio non mostrare errore
+
+
+def journal_noreverse_errors(fulls):
+    # Ultima riga "collision/FAILED" per nome dal journal della unit publisher
+    # (i processi avahi-publish-address loggano lì via stderr). journalctl
+    # assente/errore → {}.
+    if not fulls or NO_SYSTEMCTL:
+        return {}
+    try:
+        p = subprocess.run(["journalctl", "-u", PUB_UNIT, "-q", "--no-pager",
+                            "--lines", "2000"],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if p.returncode != 0:
+        return {}
+    wanted = set(fulls)
+    last = {}
+    for line in p.stdout.splitlines():
+        for n in wanted:
+            if n in line and re.search(r"collision|FAILED", line, re.I):
+                last[n] = line.strip()
+    return last
 
 
 # ===== File .service =====
@@ -294,7 +377,7 @@ def remove_service(full):
 # ===== Validazione =====
 
 
-def validate_entry(name, domain, ip, service_type, port, txt):
+def validate_entry(name, domain, ip, service_type, port, txt, noreverse=False):
     # Entry = nome + dominio + (ip E/O type). I file avahi sono lo stato
     # (issue 25): senza type né IP non c'è NIENTE da scrivere su disco,
     # quindi entry name-only = rifiutato (era il "segnaposto" del vecchio
@@ -321,6 +404,11 @@ def validate_entry(name, domain, ip, service_type, port, txt):
             ip = None
     if service_type is not None and isinstance(service_type, str) and not service_type.strip():
         service_type = None
+    if noreverse is not False and noreverse is not True:
+        noreverse = bool(noreverse)
+    if noreverse and ip is None:
+        return err("No reverse needs an IP address "
+                   "(it applies to the name → IP mapping).")
     if service_type is None:
         # Senza type niente port/txt (non avrebbe senso).
         if port not in (None, "") or (txt or []):
@@ -329,7 +417,8 @@ def validate_entry(name, domain, ip, service_type, port, txt):
             return err("Specify at least an IP address or a type "
                        "(a name alone has nothing to publish).")
         return {"ok": True, "name": name, "domain": domain, "ip": ip,
-                "type": None, "port": None, "txt": []}
+                "type": None, "port": None, "txt": [],
+                "noreverse": noreverse}
     if not isinstance(service_type, str) or not TYPE_RE.match(service_type):
         return err("Invalid type: format _name._tcp or _name._udp (e.g. _http._tcp).")
     try:
@@ -348,7 +437,8 @@ def validate_entry(name, domain, ip, service_type, port, txt):
         if "\n" in t or len(t) > 255:
             return err("TXT record too long or contains a newline.")
     return {"ok": True, "name": name, "domain": domain, "ip": ip,
-            "type": service_type, "port": port, "txt": txt}
+            "type": service_type, "port": port, "txt": txt,
+            "noreverse": noreverse}
 
 
 # ===== Avahi (systemctl) =====
@@ -517,16 +607,30 @@ def journal_pub_errors(fulls):
 def cmd_list():
     # I file sono lo stato (issue 25): niente merge, niente migrazioni.
     entries = load_entries()
-    pub_errors = journal_pub_errors([e["name"] for e in entries])
+    plain = [e["name"] for e in entries if not e["noreverse"]]
+    norev = [e["name"] for e in entries if e["noreverse"]]
+    # Entry normali: collisioni del daemon. Entry -R: il collision del daemon
+    # è ATTESO (il daemon perde sempre sul nome) → si mostra l'errore del
+    # publisher invece (journal della unit / processo vivo) — issue 28.
+    pub_errors = journal_pub_errors(plain)
+    nr_errors = journal_noreverse_errors(norev)
     services = []
     for e in entries:
         name = e["name"]
+        if e["noreverse"]:
+            error = nr_errors.get(name)
+            if error is None and e["ip"] and not publisher_alive(name, e["ip"]):
+                error = (f"no-reverse publisher not running "
+                         f"(journalctl -u {PUB_UNIT})")
+        else:
+            error = pub_errors.get(name)
         services.append({
             "name": name,
             "domain": name.split(".", 1)[1] if "." in name else "local",
             "ip": e["ip"], "type": e["type"],
             "port": e["port"], "txt": e["txt"] or [],
-            "error": pub_errors.get(name),
+            "error": error,
+            "noreverse": e["noreverse"],
             "file": slug(name),
         })
     return ok(services=services, avahi=avahi_status())
@@ -534,19 +638,24 @@ def cmd_list():
 
 def cmd_save(args):
     v = validate_entry(args.get("name"), args.get("domain"), args.get("ip"),
-                       args.get("type"), args.get("port"), args.get("txt"))
+                       args.get("type"), args.get("port"), args.get("txt"),
+                       args.get("noreverse"))
     if not v["ok"]:
         return err(v["error"])
     # Nome completo (name.domain) = chiave unica: la riga hosts e il
     # filename .service sono già per-nome, quindi upsert naturale.
     full = f"{v['name']}.{v['domain']}"
+    prev_nr = publisher_entries()
     if v["type"]:
         write_service(full, v["type"], v["port"], v["txt"])
     else:
         remove_service(full)
-    write_hosts_line(full, v["ip"])
-    note = ensure_avahi(avahi_status())
-    return ok(message=f"Service {full} saved.", note=note, avahi=avahi_status())
+    write_hosts_line(full, v["ip"], v["noreverse"])
+    # ensure_avahi (reload) + publisher -R se il set no-reverse e' cambiato.
+    notes = [n for n in (ensure_avahi(avahi_status()),
+                         sync_publisher(prev_nr)) if n]
+    return ok(message=f"Service {full} saved.",
+              note="; ".join(notes) if notes else None, avahi=avahi_status())
 
 
 def cmd_remove(args):
@@ -555,10 +664,13 @@ def cmd_remove(args):
         return err("Missing 'name'.")
     if not any(e["name"] == name for e in load_entries()):
         return err("Service not found.", name=name)
+    prev_nr = publisher_entries()
     remove_service(name)          # idempotente: file assente ok
     write_hosts_line(name, None)  # rimuove la riga hosts, se c'è
-    note = ensure_avahi(avahi_status())
-    return ok(message=f"Service {name} removed.", note=note, avahi=avahi_status())
+    notes = [n for n in (ensure_avahi(avahi_status()),
+                         sync_publisher(prev_nr)) if n]
+    return ok(message=f"Service {name} removed.",
+              note="; ".join(notes) if notes else None, avahi=avahi_status())
 
 
 def cmd_settings():

@@ -1,0 +1,17 @@
+[Unit]
+Description=cockpit-avahi no-reverse mDNS publishers (avahi-publish-address -R)
+# Segue avahi-daemon (issue 28): al boot parte DOPO (After+Wants) e
+# stop/restart del daemon si propagano QUI (PartOf) → i processi -R vecchi
+# muoiono col cgroup, i nuovi ripartono da soli. Niente bisogno di toccarla
+# a mano: il backend la riavvia quando cambia il set no-reverse in /etc/avahi/hosts.
+After=avahi-daemon.service
+Wants=avahi-daemon.service
+PartOf=avahi-daemon.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/share/cockpit/cockpit-avahi/publish-noreverse.sh
+
+[Install]
+WantedBy=multi-user.target
