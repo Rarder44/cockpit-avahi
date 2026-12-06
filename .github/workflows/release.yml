@@ -35,7 +35,10 @@ jobs:
         # Settings>Actions>Workflow permissions; CI_PAT e' quello di auth device.
         env:
           GH_TOKEN: ${{ secrets.CI_PAT }}
-        run: >-
+        # Literal block '|', NON folded '>-': nel folded scalar i backslash di
+        # continuazione restano letterali e i flag arrivano alla shell con uno
+        # spazio iniziale ("no matches found for ` --title`").
+        run: |
           gh release create "v${{ steps.ver.outputs.version }}" \
           --title "v${{ steps.ver.outputs.version }}" \
           --notes "cockpit-avahi v${{ steps.ver.outputs.version }}" \
