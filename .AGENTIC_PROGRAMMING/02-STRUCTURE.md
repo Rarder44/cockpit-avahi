@@ -1,5 +1,7 @@
 # Structure
 
+Repo GitHub: https://github.com/Rarder44/cockpit-avahi · Token auth: `.creds/github_token` (gitignorato).
+
 | File | Ruolo |
 |---|---|
 | `package/manifest.json` | Manifest package cockpit (menu, requires, CSP) |
@@ -16,6 +18,7 @@
 | `.github/workflows/release.yml` | Su push su main: bump versione (ultimo tag+1), rigenera install.sh con -V/-R, pubblica GitHub Release con install.sh come asset |
 | `tools/test_backend.py` | Test piccolo di backend.py (save/list/remove/set-settings/restore/update-check/update) su sandbox locale |
 | `tools/test_install.sh` | Verifica che i file decodificati da dist/install.sh siano identici a package/ + units/ |
+| `tools/gh_secret.py` | Imposta il secret Actions `CI_PAT` (cifra con pynacl `crypto_box_seal` + base64; usare venv /tmp/ghsec_venv con pynacl; key_id come STRINGA) |
 | `README.md` | Uso + installazione |
 | `issues/` | Workflow task |
 
