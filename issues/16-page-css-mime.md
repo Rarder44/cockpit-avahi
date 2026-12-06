@@ -48,5 +48,12 @@ lo zip (15 file, ok) e' giusto, ma l'installer copia solo i 7 file in lista.
 Fix: do_install copia anche `fonts/` (install -d + install -m 644 *.woff2).
 Guardia nel test: grep che la lista-copia include fonts.
 
+## Licenza font (chiesto dall'utente)
+Font Red Hat = SIL OFL 1.1 (repo ufficiale RedHatOfficial/RedHatFont, stessi
+file che copia cockpit in static/fonts/). Uso concesso: bundle non modificato,
+redistribuzione libera (anche commerciale) se la licenza accompagna i font.
+Aggiunto `package/fonts/OFL.txt` (testo ufficiale, non copiato dall'installer) +
+sezione "Fonts" nel README.
+
 ## Come e' stato risolto
 (da compilare dopo verifica su VM, v15+)

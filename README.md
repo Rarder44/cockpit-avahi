@@ -93,6 +93,11 @@ bash tools/generate_install.sh -V 5 -R owner/repo   # with version/repo injected
 | `/etc/avahi/services/cockpit-avahi-<name>.service` | the mDNS services (one per definition) |
 | `/etc/avahi/cockpit-avahi.json` | state: service list + file mapping |
 
+## Fonts
+The page is self-contained: it bundles the Red Hat fonts (RedHatText /
+RedHatDisplay, the same files cockpit uses) in `package/fonts/`.
+License: SIL Open Font License 1.1 — text in `package/fonts/OFL.txt`.
+
 ## Development
 
 ```sh
