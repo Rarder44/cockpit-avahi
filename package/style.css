@@ -125,6 +125,10 @@ label.check input { width: auto; margin: 0; }
 .svc-table .txt { color: var(--muted); }
 .empty { color: var(--muted); padding: 1rem 0; }
 
+/* Stato check aggiornamento */
+.check-status { color: var(--muted); font-size: 12px; margin: 0 0 0.5rem; }
+.check-status.err { color: #b02a2a; }
+
 /* Banner aggiornamento */
 .update-banner {
     display: flex;

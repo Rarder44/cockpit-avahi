@@ -418,7 +418,8 @@ def version_on_disk():
 
 def cmd_update_check():
     if not update_repo():
-        return ok(update_available=False, configured=False, installed=installed_version())
+        return ok(update_available=False, configured=False, installed=installed_version(),
+                  error="update repo not configured")
     release, e = latest_release()
     if e:
         # Errore di rete: non un fallimento, la pagina semplicemente non mostra il banner.

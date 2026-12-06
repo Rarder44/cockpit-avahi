@@ -18,7 +18,8 @@ let settings = { ipv4: true, ipv6: true };
 let tab = "mdns";
 let formOpen = false;
 let busy = false;
-let update = null; // {available, installed, latest} — banner aggiornamento
+let update = null;        // {available, installed, latest} — banner aggiornamento
+let checkStatus = null;  // {text|error} — stato del check versione (visibile in pagina)
 
 // ===== Backend =====
 
@@ -58,7 +59,7 @@ function esc(s) {
 
 function render() {
     const app = document.getElementById("app");
-    app.innerHTML = updateBanner() + header() + tabBar()
+    app.innerHTML = updateBanner() + header() + checkStatusLine() + tabBar()
         + (tab === "mdns" ? mdnsPanel() : settingsPanel()) + noticeBox();
     attachEvents();
 }
@@ -320,16 +321,38 @@ async function reloadLists() {
 // ===== Aggiornamento =====
 
 async function checkUpdate() {
+    checkStatus = { text: "Checking for updates…" };
+    render();
     try {
         const r = await api("update-check");
-        if (r && r.ok && r.update_available)
+        if (r && r.ok && r.update_available) {
             update = { available: true, installed: r.installed, latest: r.latest };
-        else
+            checkStatus = null;
+        } else if (r && r.ok && r.error) {
             update = null;
+            checkStatus = { error: "Update check failed: " + r.error };
+        } else if (r && r.ok) {
+            update = null;
+            checkStatus = { text: "Up to date (v" + r.installed + ")" };
+        } else {
+            update = null;
+            checkStatus = { error: "Update check failed: invalid response from backend" };
+        }
         render();
     } catch (e) {
-        // Non bloccante: se la check non funziona, niente banner.
+        // Non bloccante: niente banner, ma la ragione resta visibile sotto l'header.
+        update = null;
+        checkStatus = { error: "Update check failed: " + (e.message || e) };
+        console.warn("update-check failed: " + (e.message || e));
+        render();
     }
+}
+
+function checkStatusLine() {
+    if (!checkStatus)
+        return "";
+    const cls = checkStatus.error ? "check-status err" : "check-status";
+    return `<p class="${cls}">${esc(checkStatus.error || checkStatus.text)}</p>`;
 }
 
 async function installUpdate() {
