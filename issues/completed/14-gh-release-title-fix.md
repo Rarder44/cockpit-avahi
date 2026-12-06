@@ -1,6 +1,6 @@
 # 14 — Fix: GitHub Action release fallita ("no matches found for ` --title`")
 
-Data: 2026-12-06 — stato: in corso
+Data: 2026-12-06 — stato: fatto (commit 77b8536, run 47662151533 ok, release v11 pubblicata con install.sh + cockpit-avahi-v11.zip)
 
 ## Problema (dal log della run 47651197950)
 Il passo "Pubblica GitHub Release" di `.github/workflows/release.yml` fallisce:
@@ -33,3 +33,9 @@ In `release.yml`, step "Pubblica GitHub Release": cambiare `run: >-` in
 - Push su main → la run si riattacca da sola; deve pubblicare
   `v11` con gli asset `install.sh` + `cockpit-avahi-v11.zip`
   (v11 non è mai stato creato, quindi il bump resta 10+1=11).
+
+## Esito (fatto)
+- `bash -c` con un `gh()` finto: con `|` gli argomenti arrivano puliti
+  (`[--title]` senza spazio); con `>-` arrivavano ` --title` (spazio iniziale).
+- Push 77b8536 → run 47662151533 success; release v11 pubblicata con
+  install.sh (VERSION="11", REPO ok) + zip con i 9 file attesi.
