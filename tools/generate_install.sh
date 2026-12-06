@@ -146,6 +146,9 @@ do_install() {
 
     # Package cockpit.
     mkdir -p "$DEST"
+    # updates/ e' la cache di install.sh della versione in carica: e' vecchia,
+    # e install non cancella i file in eccesso, quindi si toglie esplicitamente.
+    rm -rf "$DEST/updates"
     for f in manifest.json index.html main.js style.css icon.svg backend.py restore.sh; do
         install -m 644 "$WORK/package/$f" "$DEST/$f"
     done

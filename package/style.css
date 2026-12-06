@@ -129,6 +129,9 @@ label.check input { width: auto; margin: 0; }
 .check-status { color: var(--muted); font-size: 12px; margin: 0 0 0.5rem; }
 .check-status.err { color: #b02a2a; }
 
+/* Pulsante versione (in alto a destra, click = re-check) */
+.ver-btn { color: var(--muted); font-size: 12px; }
+
 /* Banner aggiornamento */
 .update-banner {
     display: flex;

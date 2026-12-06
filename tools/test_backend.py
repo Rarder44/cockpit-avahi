@@ -112,20 +112,42 @@ def main():
             {"tag_name": "v9",
              "assets": [{"name": "install.sh", "browser_download_url": "file://" + fake_inst}]}))
         upd = {"AVAHI_COCKPIT_UPDATE_REPO": "x/y",
-               "AVAHI_COCKPIT_UPDATE_API": "file://" + api_json}
+               "AVAHI_COCKPIT_UPDATE_API": "file://" + api_json,
+               "AVAHI_COCKPIT_UPDATE_CACHE": os.path.join(d, "cache")}
         r, _ = run(state, svcs, conf, "update-check", env_extra=upd)
         check("update-check-available",
               r["ok"] and r["update_available"] is True and r["latest"] == 9
               and r["installed"] == "dev", str(r))
+        # Il check pre-scarica install.sh nel cache.
+        cache_file = os.path.join(d, "cache", "install-latest.sh")
+        check("update-check-cached", r.get("cached") is True, str(r))
+        check("cache-file", os.path.exists(cache_file))
         same = dict(upd, AVAHI_COCKPIT_VERSION="9")
         r, _ = run(state, svcs, conf, "update-check", env_extra=same)
         check("update-check-same",
               r["ok"] and r["update_available"] is False, str(r))
         r, _ = run(state, svcs, conf, "update-check", env_extra={"AVAHI_COCKPIT_UPDATE_REPO": ""})
         check("update-check-unconfigured", r["ok"] and r["configured"] is False, str(r))
+        # Con l'asset scaricabile rimosso: l'update deve andare a buon fine lo stesso,
+        # usando la copia in cache (prova che non dipende dalla rete al click).
+        os.remove(fake_inst)
         r, _ = run(state, svcs, conf, "update", env_extra=upd)
         check("update-ok", r["ok"] and "v9" in r.get("message", ""), str(r))
-        check("update-ran", os.path.exists(marker))
+        check("update-ran-from-cache", os.path.exists(marker), str(r))
+        # Senza cache (dir nuovo): l'update scarica da solo e poi esegue.
+        marker2 = os.path.join(d, "marker_updated2")
+        fake_inst2 = os.path.join(d, "install_new2.sh")
+        open(fake_inst2, "w").write(f"#!/bin/sh\ntouch {marker2}\nexit 0\n")
+        api_json2 = os.path.join(d, "latest2.json")
+        open(api_json2, "w").write(json.dumps(
+            {"tag_name": "v9",
+             "assets": [{"name": "install.sh", "browser_download_url": "file://" + fake_inst2}]}))
+        upd2 = {"AVAHI_COCKPIT_UPDATE_REPO": "x/y",
+                "AVAHI_COCKPIT_UPDATE_API": "file://" + api_json2,
+                "AVAHI_COCKPIT_UPDATE_CACHE": os.path.join(d, "cache2")}
+        r, _ = run(state, svcs, conf, "update", env_extra=upd2)
+        check("update-download-ok", r["ok"], str(r))
+        check("update-download-ran", os.path.exists(marker2))
 
     print()
     if FAILS:

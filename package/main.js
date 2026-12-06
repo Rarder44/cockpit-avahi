@@ -20,6 +20,7 @@ let formOpen = false;
 let busy = false;
 let update = null;        // {available, installed, latest} — banner aggiornamento
 let checkStatus = null;  // {text|error} — stato del check versione (visibile in pagina)
+let ver = { installed: "?" }; // versione installata (pulsante in alto a destra)
 
 // ===== Backend =====
 
@@ -83,6 +84,8 @@ function header() {
     return `<header class="page-head">
         <h1>mDNS (Avahi)</h1>
         ${badge}<span class="muted">${enabled}</span>
+        <button id="btn-check-ver" class="btn ver-btn" title="Check for updates now"
+                ${busy ? "disabled" : ""}>v${esc(ver.installed)}</button>
         <button id="btn-refresh" class="btn" ${busy ? "disabled" : ""}>Refresh</button>
     </header>`;
 }
@@ -183,6 +186,7 @@ function attachEvents() {
         b.onclick = () => { tab = b.dataset.tab; formOpen = false; render(); };
     });
     document.getElementById("btn-refresh").onclick = refresh;
+    document.getElementById("btn-check-ver").onclick = checkUpdate;
 
     const inst = document.getElementById("btn-install-update");
     if (inst)
@@ -325,6 +329,8 @@ async function checkUpdate() {
     render();
     try {
         const r = await api("update-check");
+        if (r && r.installed)
+            ver.installed = String(r.installed);
         if (r && r.ok && r.update_available) {
             update = { available: true, installed: r.installed, latest: r.latest };
             checkStatus = null;

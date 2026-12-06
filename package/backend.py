@@ -368,6 +368,31 @@ def update_api_url():
         "https://api.github.com/repos/%s/releases/latest" % update_repo())
 
 
+def cache_dir():
+    # Install.sh in cache: scaricato dal check, usato dall'update. Overridable per i test.
+    return os.environ.get("AVAHI_COCKPIT_UPDATE_CACHE") or \
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "updates")
+
+
+def cache_path():
+    return os.path.join(cache_dir(), "install-latest.sh")
+
+
+def download_to_cache(url):
+    # Scarica install.sh nel cache. Ritorna (path|None, errore).
+    data, e = fetch(url, timeout=120)
+    if e:
+        return None, e
+    try:
+        os.makedirs(cache_dir(), exist_ok=True)
+        with open(cache_path(), "wb") as f:
+            f.write(data)
+        os.chmod(cache_path(), 0o755)
+        return cache_path(), None
+    except OSError as ex:
+        return None, str(ex)
+
+
 def fetch(url, timeout=30):
     # Ritorna (data_bytes, None) oppure (None, errore). HTTPS/urllib stdlib.
     try:
@@ -428,42 +453,43 @@ def cmd_update_check():
     cur = as_int(installed_version())
     # Installata "dev" (o non numerica) ⇒ se esiste un release, c'e' l'aggiornamento.
     available = True if cur is None else (latest is not None and latest > cur)
-    return ok(update_available=available, configured=True,
-              installed=installed_version(), latest=latest,
-              download_url=latest_asset_url(release) if release else None)
+    resp = dict(update_available=available, configured=True,
+                installed=installed_version(), latest=latest,
+                download_url=latest_asset_url(release) if release else None,
+                cached=False)
+    if available and resp["download_url"]:
+        # Pre-scarico nel cache: al click su Install non serve piu' la rete.
+        path, e2 = download_to_cache(resp["download_url"])
+        resp["cached"] = path is not None
+        if e2:
+            resp["cache_error"] = e2
+    return ok(**resp)
 
 
 def cmd_update(args):
     if not update_repo():
         return err("Updates not configured (GitHub owner/repo missing).")
     release, e = latest_release()
-    if e:
+    if e and not os.path.exists(cache_path()):
         return err(f"Failed to read release: {e}")
-    url = latest_asset_url(release)
-    if not url:
-        return err("install.sh asset not found in the release.")
-    data, e = fetch(url, timeout=120)
-    if e:
-        return err(f"install.sh download failed: {e}")
-    tmp = os.path.join("/tmp", f"cockpit-avahi-update-{os.getpid()}.sh")
+    # Preferisce la copia in cache (già scaricata dal check); se non c'e', la scarica ora.
+    if not os.path.exists(cache_path()):
+        url = latest_asset_url(release) if release else None
+        if not url:
+            return err("install.sh asset not found in the release.")
+        path, e2 = download_to_cache(url)
+        if e2:
+            return err(f"install.sh download failed: {e2}")
     try:
-        with open(tmp, "wb") as f:
-            f.write(data)
-        os.chmod(tmp, 0o755)
-        p = subprocess.run(["bash", tmp], capture_output=True, text=True, timeout=300)
+        p = subprocess.run(["bash", cache_path()], capture_output=True, text=True, timeout=300)
         tail = (p.stdout + p.stderr).strip().splitlines()
         tail = " | ".join(tail[-3:])
         if p.returncode != 0:
             return err(f"Installer failed (rc={p.returncode}): {tail}")
-        return ok(message=f"Updated to {release.get('tag_name')}. {tail}",
+        return ok(message=f"Updated to {release.get('tag_name') if release else 'latest'}. {tail}",
                   version=version_on_disk())
     except (OSError, subprocess.SubprocessError) as ex:
         return err(f"Installer execution failed: {ex}")
-    finally:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
 
 
 # ===== Main =====
