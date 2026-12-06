@@ -25,7 +25,7 @@ src_files = [
     "package/fonts/RedHatText-Regular.woff2", "package/fonts/RedHatText-Medium.woff2",
     "package/fonts/RedHatText-Bold.woff2", "package/fonts/RedHatDisplay-Regular.woff2",
     "package/fonts/RedHatDisplay-Medium.woff2", "package/fonts/RedHatDisplay-Bold.woff2",
-    "package/backend.py", "package/restore.sh",
+    "package/backend.py", "package/restore.sh", "package/restore-files.sh",
     "units/cockpit-avahi-restore.service",
     "units/avahi-daemon.service.d/cockpit-avahi.conf",
 ]
@@ -80,20 +80,20 @@ grep -q 'package/fonts/\*\.woff2' dist/install.sh \
     || { echo "FAIL: install.sh non copia i woff2" >&2; fail=1; }
 
 # Simulazione della copia di do_install (senza root): zip → DEST, come
-# la fa l'installer: 7 file + 6 woff2 = 13 file totali.
+# la fa l'installer: 8 file + 6 woff2 = 14 file totali.
 SIM=$(mktemp -d)
 python3 -m zipfile -e dist/cockpit-avahi-v99.zip "$SIM"
 mkdir -p "$SIM/DEST"
 if ( cd "$SIM" && \
-      for f in manifest.json index.html main.js style.css icon.svg backend.py restore.sh; do \
+      for f in manifest.json index.html main.js style.css icon.svg backend.py restore.sh restore-files.sh; do \
           install -m 644 "package/$f" "DEST/$f"; done && \
       install -d DEST/fonts && \
       install -m 644 package/fonts/*.woff2 DEST/fonts/ ); then
     n=$(find "$SIM/DEST" -type f | wc -l)
-    if [ "$n" -eq 13 ]; then
-        echo "OK  simulazione copia do_install (13 file, fonts/ incluso)"
+    if [ "$n" -eq 14 ]; then
+        echo "OK  simulazione copia do_install (14 file, fonts/ incluso)"
     else
-        echo "FAIL: simulazione copia: $n file, attesi 13" >&2; fail=1
+        echo "FAIL: simulazione copia: $n file, attesi 14" >&2; fail=1
     fi
 else
     echo "FAIL: simulazione copia (comandi install falliti)" >&2; fail=1

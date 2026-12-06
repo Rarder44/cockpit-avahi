@@ -32,10 +32,15 @@
     `use-ipvN` in [server]. Non tocca i commenti.
 
 ## Restore
-- `restore.sh` → `backend.py restore`: riscrive i file dallo stato (idempotente),
-  se avahi attivo fa reload (fallback restart), se spento prova start (best effort).
-- Punti di innesco: ExecStartPost drop-in (ogni (ri)start di avahi via systemd)
-  + unit oneshot al boot (After=avahi-daemon).
+- DUE livelli (issue 18 — mai chiamare systemctl DENTRO l'avvio di avahi stesso):
+  - `restore-files.sh` → `backend.py restore-files`: SOLO riscrittura file dallo
+    stato, zero systemctl. Usato come ExecStartPost drop-in di avahi-daemon
+    (ogni (ri)start di avahi via systemd). Prima (v17 e prima) l'ExecStartPost
+    era `restore.sh` completo → `ensure_avahi` → `systemctl` sullo stesso unit
+    ancora in "activating" → ri-entrata systemd, restart fallito, avahi fermo.
+  - `restore.sh` → `backend.py restore`: riscrive i file + `ensure_avahi`
+    (reload/restart se attivo, start se spento; best effort). Usato dall'unit
+    oneshot al boot (After=avahi-daemon) e da install.sh.
 
 ## Auto-update
 - Versione installata = costante `VERSION` in backend.py, iniettata nello zip

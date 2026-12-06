@@ -11,15 +11,16 @@ Repo GitHub: https://github.com/Rarder44/cockpit-avahi · Token auth: `.creds/gi
 | `package/fonts/*.woff2` | Font RedHatText/RedHatDisplay (Regular/Medium/Bold), gli stessi di cockpit (da @patternfly/patternfly); necessari perché base1/cockpit.css non esiste piu' nei cockpit recenti (issue 16) |
 | `package/fonts/OFL.txt` | Licenza SIL OFL 1.1 dei font (repo ufficiale RedHatOfficial/RedHatFont); NON copiato dall'installer (è documentazione, non file da installare) |
 | `package/icon.svg` | Icona menu |
-| `package/backend.py` | CLI python3 one-shot (stdlib only): comandi list, save, remove, settings, set-settings, restore, update-check, update; 1 riga JSON su stdout. Costanti VERSION/UPDATE_REPO iniettate dal generatore |
-| `package/restore.sh` | Wrapper: `exec python3 .../backend.py restore` (chiamato da ExecStartPost e dall'unit) |
+| `package/backend.py` | CLI python3 one-shot (stdlib only): comandi list, save, remove, settings, set-settings, restore, restore-files, update-check, update; 1 riga JSON su stdout. Costanti VERSION/UPDATE_REPO iniettate dal generatore |
+| `package/restore.sh` | Wrapper: `exec python3 .../backend.py restore` (file + ensure_avahi; unit di boot e install.sh) |
+| `package/restore-files.sh` | Wrapper: `exec python3 .../backend.py restore-files` (SOLO file, no systemctl; ExecStartPost di avahi-daemon — issue 18) |
 | `units/cockpit-avahi-restore.service` | Oneshot restore, al boot dopo avahi |
-| `units/avahi-daemon.service.d/cockpit-avahi.conf` | Drop-in: ExecStartPost del restore |
+| `units/avahi-daemon.service.d/cockpit-avahi.conf` | Drop-in: ExecStartPost = restore-files.sh |
 | `dist/install.sh` | Installer PURO (stabile tra release: cambia solo la riga VERSION/REPO): scarica lo zip della stessa release da GitHub e lo installa. Generato da tools/generate_install.sh |
 | `dist/cockpit-avahi-v<ver>.zip` | Tutti i file installabili (package/*, units/*) con backend.py iniettato; anche per l'installazione manuale (README). Generato da tools/generate_install.sh |
 | `tools/generate_install.sh` | Genera dist/install.sh + dist/cockpit-avahi-v<ver>.zip (staging + iniezione VERSION/UPDATE_REPO in backend.py + python3 -m zipfile). Opzioni `-V <ver>` e `-R <owner/repo>` |
 | `.github/workflows/release.yml` | Su push su main: bump versione (ultimo tag+1), rigenera install.sh + zip con -V/-R, pubblica GitHub Release con entrambi gli asset |
-| `tools/test_backend.py` | Test piccolo di backend.py (save/list/remove/set-settings/restore/update-check/update) su sandbox locale |
+| `tools/test_backend.py` | Test piccolo di backend.py (save/list/remove/set-settings/restore/restore-files/update-check/update) su sandbox locale |
 | `tools/test_install.sh` | Verifica: contenuto zip byte-identico a package/ + units/ (backend.py iniettato), install.sh stabile tra versioni (differenza solo VERSION/REPO), sintassi ok |
 | `tools/gh_secret.py` | Imposta il secret Actions `CI_PAT` (cifra con pynacl `crypto_box_seal` + base64; usare venv /tmp/ghsec_venv con pynacl; key_id come STRINGA) |
 | `README.md` | Uso + installazione |

@@ -348,9 +348,8 @@ def cmd_set_settings(args):
     return ok(message="Settings saved.", note=note, **get_settings(), avahi=avahi_status())
 
 
-def cmd_restore():
-    # Chiamato da systemd (ExecStartPost / unit boot): idempotente, mai "in errore".
-    state = load_state()
+def rewrite_all_services(state):
+    # Riscrive tutti i .service dallo stato (idempotente). Ritorna il conteggio.
     restored = 0
     for s in state["services"]:
         name, t = s.get("name"), s.get("type")
@@ -359,9 +358,26 @@ def cmd_restore():
         path = write_service(name, t, s["port"], s.get("txt") or [])
         s["file"] = path
         restored += 1
+    return restored
+
+
+def cmd_restore():
+    # Install/boot/manuale: idempotente, mai "in errore". Fa anche ensure_avahi.
+    state = load_state()
+    restored = rewrite_all_services(state)
     save_state(state)
     note = ensure_avahi(avahi_status())
     return ok(message=f"{restored} service(s) restored.", note=note, avahi=avahi_status())
+
+
+def cmd_restore_files():
+    # ExecStartPost di avahi-daemon STESSO (issue 18): riscrive SOLO i file.
+    # Mai ensure_avahi/systemctl: siamo dentro l'avvio del servizio che
+    # systemd sta facendo partire — ri-entrare lo fa fallire/ciclarlo.
+    state = load_state()
+    restored = rewrite_all_services(state)
+    save_state(state)
+    return ok(message=f"{restored} service(s) restored.")
 
 
 # ===== Aggiornamenti =====
@@ -514,6 +530,7 @@ COMMANDS = {
     "settings": cmd_settings,
     "set-settings": cmd_set_settings,
     "restore": cmd_restore,
+    "restore-files": cmd_restore_files,
     "update-check": cmd_update_check,
     "update": cmd_update,
 }
@@ -521,7 +538,7 @@ COMMANDS = {
 
 def main():
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
-        out(err("Usage: backend.py <list|save|remove|settings|set-settings|restore|update-check|update> [json]"))
+        out(err("Usage: backend.py <list|save|remove|settings|set-settings|restore|restore-files|update-check|update> [json]"))
         return
     cmd = sys.argv[1]
     args = {}
@@ -536,7 +553,7 @@ def main():
             return
     handler = COMMANDS[cmd]
     try:
-        if cmd in ("list", "settings", "restore", "update-check"):
+        if cmd in ("list", "settings", "restore", "restore-files", "update-check"):
             out(handler())
         else:
             out(handler(args))

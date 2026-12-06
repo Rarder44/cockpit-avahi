@@ -131,6 +131,11 @@ def main():
         # 9) restore riscrive file cancellato
         run(state, svcs, conf, "save", json.dumps({"name": "Ssh", "type": "_ssh._tcp", "port": 22}))
         os.remove(os.path.join(svcs, "cockpit-avahi-Ssh.service"))
+        # 9a) restore-files (ExecStartPost di avahi, issue 18): stesso riscrivo,
+        # MA senza ensure_avahi → in sandbox: ok e nessun campo "avahi"/note.
+        r, _ = run(state, svcs, conf, "restore-files")
+        check("restore-files-ok", r["ok"] and "avahi" not in r and r.get("note") is None, str(r))
+        check("restore-files-file", os.path.exists(os.path.join(svcs, "cockpit-avahi-Ssh.service")))
         r, _ = run(state, svcs, conf, "restore")
         check("restore-ok", r["ok"] and r.get("message", "").startswith("1"), str(r))
         check("restore-file", os.path.exists(os.path.join(svcs, "cockpit-avahi-Ssh.service")))

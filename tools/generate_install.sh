@@ -47,6 +47,7 @@ files=(
     package/fonts/RedHatDisplay-Bold.woff2
     package/backend.py
     package/restore.sh
+    package/restore-files.sh
     units/cockpit-avahi-restore.service
     units/avahi-daemon.service.d/cockpit-avahi.conf
 )
@@ -173,13 +174,13 @@ do_install() {
     # updates/ e' la cache di install.sh della versione in carica: e' vecchia,
     # e install non cancella i file in eccesso, quindi si toglie esplicitamente.
     rm -rf "$DEST/updates"
-    for f in manifest.json index.html main.js style.css icon.svg backend.py restore.sh; do
+    for f in manifest.json index.html main.js style.css icon.svg backend.py restore.sh restore-files.sh; do
         install -m 644 "$WORK/package/$f" "$DEST/$f"
     done
     # Font Red Hat (issue 16): cartella propria, copiata intera.
     install -d "$DEST/fonts"
     install -m 644 "$WORK"/package/fonts/*.woff2 "$DEST/fonts/"
-    chmod 755 "$DEST/restore.sh" "$DEST/backend.py"
+    chmod 755 "$DEST/restore.sh" "$DEST/restore-files.sh" "$DEST/backend.py"
 
     # Unit systemd + drop-in.
     if have_systemd; then
