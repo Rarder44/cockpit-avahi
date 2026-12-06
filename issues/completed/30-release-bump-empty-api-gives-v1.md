@@ -41,3 +41,6 @@ Nello step Bump (`.github/workflows/release.yml`):
   il guard ci arriva prima.
 - Gotcha da aggiungere a 04-CONVENTIONS-GOTCHAS: "il bump legge LAST da API,
   non dai tag — se l'API risponde vuoto, il bump produce v1".
+
+## Stato
+Completato (commit 77b092c): gh api autenticato + retry 3 + guard; run 47713700546 ok, v30 pubblicata (Pubblico v30, precedente 29).
