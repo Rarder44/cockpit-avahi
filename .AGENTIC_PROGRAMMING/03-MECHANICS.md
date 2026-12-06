@@ -18,18 +18,26 @@
 - Conf: `/etc/avahi/avahi-daemon.conf` [server] `use-ipv4=`/`use-ipv6=`
   (default implicito: yes). Modifica riga-per-riga, preserva il resto.
   - Chiavi: avahi moderno legge SOLO `use-ipvN` (verificato in
-    avahi-daemon/main.c); `enable-ipvN` e' il nome legacy (< 0.7), ignorato dai
-    daemon attuali. Se la chiave moderna c'e', vince SEMPRE su quella legacy,
-    in qualsiasi ordine (come fa avahi). Solo se non c'e' nessuna `use-ipvN`
-    si legge la legacy. (issue 17 — prima il backend usava solo i nomi legacy:
-    read → default sempre true; write → righe ininfluenti per avahi.)
-  - Lettura (parse_conf_bool): stessa semantica del daemon — scansione
-    top-down, ultima riga ATTIVA vince, commenti ignorati, default yes.
-    Gli esempi commentati stock (`#use-ipvN=yes` in fondo) non contano mai
-    (issue 15/17).
-  - Scrittura (set_conf_bool): sostituisce la prima riga attiva esistente
-    (moderna prima di legacy, chiave preservata); se non c'e', appende
-    `use-ipvN` in [server]. Non tocca i commenti.
+    avahi-daemon/main.c); `enable-ipvN` e' il nome legacy (< 0.7) ed e' FATAL
+    sui daemon attuali (chiave sconosciuta → crash, NON ignorata). Se la
+    chiave moderna c'e', vince SEMPRE su quella legacy, in qualsiasi ordine
+    (come fa avahi). Solo se non c'e' nessuna `use-ipvN` si legge la legacy.
+    (issue 17 — prima il backend usava solo i nomi legacy: read → default
+    sempre true; write → righe che oggi FERMARONO avahi, issue 19.)
+  - SINTASSI ESATTA (issue 19, da avahi-daemon/ini-file-parser.c): trim solo
+    " \t" a SINISTRA; chiave = fino al primo '=' SENZA trim → `use-ipv6 = no`
+    (spazio prima di '=') NON e' una chiave valida e avahi MUORE
+    ("Invalid configuration key", exit 255). Forma corretta: `use-ipv6=no`
+    senza spazi. Valore: is_yes = primo carattere in y/Y/1/t/T.
+  - Lettura (parse_conf_bool + _avahi_bool): stessa semantica del daemon —
+    scansione top-down, ultima riga ATTIVA vince, commenti ignorati, default
+    yes. Righe "rotte" (con spazi) contano come assenti (per avahi uccidono il
+    daemon). Gli esempi commentati stock (`#use-ipvN=yes` in fondo) non
+    contano mai (issue 15/17/19).
+  - Scrittura (set_conf_bool): SEMPRE la forma pulita `use-ipvN=yes/no`
+    (mai spazi); sostituisce la prima riga trovata (anche rotta o legacy —
+    self-heal), ripulisce le righe duplicate rotte; se non c'e', appende in
+    [server]. Non tocca i commenti.
 
 ## Restore
 - DUE livelli (issue 18 — mai chiamare systemctl DENTRO l'avvio di avahi stesso):

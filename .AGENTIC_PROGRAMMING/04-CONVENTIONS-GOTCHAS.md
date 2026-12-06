@@ -12,8 +12,19 @@
 - avahi legge i .service in /etc/avahi/services (NON ricorsivamente, e NON da
   /usr/local/share — quella è solo la dir watchata via inotify per il reload;
   in pratica la dir "canonica" da usare è /etc/avahi/services).
-- `enable-ipv4/6` hanno default "yes": se le righe non esistono nel conf,
+- `use-ipv4/6` hanno default "yes": se le righe non esistono nel conf,
   il valore attuale è yes; per disabilitare serve APPENDARE la riga in [server].
+- **MAI spazi attorno a '=' in avahi-daemon.conf** (issue 19): il parser ini di
+  avahi (avahi-daemon/ini-file-parser.c) non fa trim della chiave →
+  `use-ipv6 = no` significa chiave `"use-ipv6 "` = sconosciuta →
+  `Invalid configuration key` → daemon in exit 255 e ogni restart di systemd
+  fallisce. Scrivere SEMPRE `use-ipv6=no`. (Il nostro writer v15→v17 ha scritto
+  la forma con spazi e ha guastato il conf della VM.)
+- Chiave sconosciuta in un gruppo noto = FATAL per avahi (non è ignorata):
+  `enable-ipvN` legacy (v15/v16) uccide i daemon moderni quanto uno spazio.
+  Ripristino manuale di un conf guasto: `sed -i -E 's/^(use-ipv[46])[ \t]+=/\1=/'
+  /etc/avahi/avahi-daemon.conf` (+ cancellare le righe `enable-ipvN`), poi
+  `systemctl reset-failed avahi-daemon && systemctl start avahi-daemon`.
 - I servizi avahi richiedono unicità di (type, name): il backend la forza.
 - cockpit.spawn superuser: la prima operazione mostra la dialog polkit;
   se l'utente non può fare root, la promise rejecta con access-denied

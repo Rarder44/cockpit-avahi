@@ -51,15 +51,28 @@ UPDATE_REPO = ""
 
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,63}$")
 TYPE_RE = re.compile(r"^_[a-z0-9-]+\._(tcp|udp)$")
-# avahi moderno (main.c) legge SOLO use-ipvN; enable-ipvN e' il nome legacy
-# (< 0.7), ignorato dai daemon attuali. Se la chiave moderna c'e', vince
-# sempre su quella legacy, come fa avahi. (issue 17)
-CONF_KEY_RE = {
-    "ipv4": {"use": re.compile(r"^\s*use-ipv4\s*=\s*(\S+)\s*$"),
-             "enable": re.compile(r"^\s*enable-ipv4\s*=\s*(\S+)\s*$")},
-    "ipv6": {"use": re.compile(r"^\s*use-ipv6\s*=\s*(\S+)\s*$"),
-             "enable": re.compile(r"^\s*enable-ipv6\s*=\s*(\S+)\s*$")},
+# Sintassi [server] di avahi-daemon.conf — ESATTA, da fonti avahi (issue 17/19):
+# ini-file-parser.c: trim SOLO " \t" a sinistra della riga; chiave = testo fino
+# al primo '=' SENZA trim -> "use-ipv6 " (con spazio) NON e' una chiave valida e
+# fa CRASHARE avahi ("Invalid configuration key", exit 255). main.c: chiave
+# sconosciuta in [server] = FATAL (non e' ignorata); is_yes(valore) = primo
+# carattere in y/Y/1/t/T. enable-ipvN e' legacy (< 0.7) ed e' pure FATAL sui
+# daemon moderni; la leggiamo comunque per mostrare l'intento del file.
+CONF_KEY_LOOSE = {   # writer: deve trovare ANCHE le righe rotte (con spazi)
+    "ipv4": re.compile(r"^[ \t]*(?:use|enable)-ipv4[ \t]*="),
+    "ipv6": re.compile(r"^[ \t]*(?:use|enable)-ipv6[ \t]*="),
 }
+
+
+def _avahi_bool(line, key):
+    # Stessa semantica di avahi: lstrip " \t", poi la riga deve iniziare con
+    # "key=" (zero spazi tra chiave e '='), valore = primo carattere y/1/t.
+    # Ritorna None se la riga non e' un assegnamento di 'key'.
+    s = line.lstrip(" \t")
+    if not s.startswith(key + "="):
+        return None
+    val = s[len(key) + 1:]
+    return val[:1].lower() in ("y", "1", "t")
 
 # ===== Util base =====
 
@@ -229,17 +242,17 @@ def ensure_avahi(status, restart=False):
 
 def parse_conf_bool(text, which):
     # Stessa semantica di avahi-daemon: scansione top-down, l'ULTIMA riga attiva
-    # vince, i commenti sono ignorati, default = yes (issue 15/17).
+    # vince, i commenti sono ignorati, default = yes (issue 15/17/19).
     last_use = None
     last_enable = None
     for line in text.splitlines():
-        m = CONF_KEY_RE[which]["use"].match(line)
-        if m:
-            last_use = m.group(1).lower() != "no"
+        v = _avahi_bool(line, f"use-{which}")
+        if v is not None:
+            last_use = v
             continue
-        m = CONF_KEY_RE[which]["enable"].match(line)
-        if m:
-            last_enable = m.group(1).lower() != "no"
+        v = _avahi_bool(line, f"enable-{which}")
+        if v is not None:
+            last_enable = v
     if last_use is not None:
         return last_use
     if last_enable is not None:
@@ -259,23 +272,32 @@ def get_settings():
 
 
 def set_conf_bool(text, which, value):
-    # Sostituisce la prima riga ATTIVA esistente (chiave moderna prima di
-    # legacy; la chiave gia' nel file e' preservata) oppure appende
-    # use-ipvN (chiave moderna) in [server]. Non tocca i commenti (issue 17).
-    val = "yes" if value else "no"
+    # Normalizza alla forma "use-ipvN=val" (SENZA spazi: con gli spazi avahi
+    # va in crash — issue 19). Sostituisce la prima riga trovata (moderna o
+    # legacy, con o senza spazi), ripulisce le altre righe duplicate rotte e,
+    # se nessuna, appende in [server]. Non tocca i commenti (issue 17).
+    val = f"use-{which}={'yes' if value else 'no'}"
     lines = text.splitlines()
-    for name in ("use", "enable"):
-        for i, line in enumerate(lines):
-            if CONF_KEY_RE[which][name].match(line):
-                lines[i] = f"{name}-{which} = {val}"
-                return "\n".join(lines) + "\n"
-    # Nessuna riga attiva: appendi dentro (o crea) la sezione [server].
-    new_line = f"use-{which} = {val}"
+    rx = CONF_KEY_LOOSE[which]
+    replaced = False
     for i, line in enumerate(lines):
-        if line.strip() == "[server]":
-            lines.insert(i + 1, new_line)
-            return "\n".join(lines) + "\n"
-    lines += ["", "[server]", new_line]
+        if not rx.match(line):
+            continue
+        key = line.partition("=")[0]
+        if not replaced:
+            lines[i] = val
+            replaced = True
+        elif key != key.rstrip(" \t"):
+            # riga duplicata ROTTA (spazio prima di '='): ripulita, altrimenti
+            # avahi muore; le duplicate valide restano (avahi: ultima vince).
+            lines[i] = f"use-{which}={line.partition('=')[2].strip()}"
+    if not replaced:
+        # Nessuna riga attiva: appendi dentro (o crea) la sezione [server].
+        for i, line in enumerate(lines):
+            if line.strip() == "[server]":
+                lines.insert(i + 1, val)
+                return "\n".join(lines) + "\n"
+        lines += ["", "[server]", val]
     return "\n".join(lines) + "\n"
 
 

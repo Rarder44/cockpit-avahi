@@ -91,17 +91,19 @@ def main():
         r, _ = run(state, svcs, conf, "set-settings", json.dumps({"ipv4": False}))
         check("setsettings-ok", r["ok"], str(r))
         text = open(conf).read()
-        check("setsettings-line", "use-ipv4 = no" in text)
+        check("setsettings-line", "use-ipv4=no" in text)
         check("setsettings-keep", "host-name = test" in text)
         r, _ = run(state, svcs, conf, "settings")
         check("setsettings-read", r["ok"] and r["ipv4"] is False and r["ipv6"] is True)
 
         # 8b) settings-priority: l'ultima riga ATTIVA vince e gli esempi
-        # commentati in fondo (come nel file stock) non contano (issue 15/17)
+        # commentati in fondo (come nel file stock) non contano (issue 15/17).
+        # Attenzione: forma SENZA spazi ("use-ipv4=yes"): con uno spazio prima
+        # di '=' la chiave non esiste per avahi (daemon in crash, issue 19).
         with open(conf, "w") as f:
             f.write("[server]\n"
-                    "use-ipv4 = yes\n"
-                    "use-ipv6 = no\n"
+                    "use-ipv4=yes\n"
+                    "use-ipv6=no\n"
                     "#host-name=\n"
                     "#use-ipv4=yes\n"
                     "#use-ipv6=yes\n")
@@ -112,10 +114,10 @@ def main():
         # in qualsiasi ordine (come fa avahi moderno)
         with open(conf, "w") as f:
             f.write("[server]\n"
-                    "enable-ipv4 = no\n"
-                    "enable-ipv6 = yes\n"
-                    "use-ipv4 = yes\n"
-                    "use-ipv6 = no\n")
+                    "enable-ipv4=no\n"
+                    "enable-ipv6=yes\n"
+                    "use-ipv4=yes\n"
+                    "use-ipv6=no\n")
         r, _ = run(state, svcs, conf, "settings")
         check("settings-modern-beats-legacy",
               r["ok"] and r["ipv4"] is True and r["ipv6"] is False, str(r))
@@ -123,10 +125,27 @@ def main():
         # 8d) senza chiave moderna: fallback alla legacy
         with open(conf, "w") as f:
             f.write("[server]\n"
-                    "enable-ipv4 = no\n"
-                    "enable-ipv6 = yes\n")
+                    "enable-ipv4=no\n"
+                    "enable-ipv6=yes\n")
         r, _ = run(state, svcs, conf, "settings")
         check("settings-legacy", r["ok"] and r["ipv4"] is False and r["ipv6"] is True, str(r))
+
+        # 8e) issue 19: il file "rotto" scritto dalle vecchie versioni
+        # ("use-ipvN = val" con spazi) — per avahi quelle chiavi non esistono
+        # (daemon in crash); il reader le ignora (default) e il writer le
+        # ripulisce alla forma valida al primo Save.
+        with open(conf, "w") as f:
+            f.write("[server]\n"
+                    "use-ipv4 = yes\n"
+                    "use-ipv6 = no\n")
+        r, _ = run(state, svcs, conf, "settings")
+        check("settings-broken-line",
+              r["ok"] and r["ipv4"] is True and r["ipv6"] is True, str(r))
+        r, _ = run(state, svcs, conf, "set-settings",
+                   json.dumps({"ipv4": True, "ipv6": True}))
+        text = open(conf).read()
+        check("setsettings-heal", "use-ipv4=yes" in text and "use-ipv6=yes" in text
+              and "use-ipv4 =" not in text and "use-ipv6 =" not in text, text)
 
         # 9) restore riscrive file cancellato
         run(state, svcs, conf, "save", json.dumps({"name": "Ssh", "type": "_ssh._tcp", "port": 22}))
