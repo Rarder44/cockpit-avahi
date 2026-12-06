@@ -224,10 +224,25 @@ def ensure_avahi(status, restart=False):
 
 def parse_conf_bool(text, which):
     # Valore corrente: riga attiva > riga commentata > default (yes).
-    for line in reversed(text.splitlines()):
+    # Le righe attive vincono SEMPRE su quelle commentate, a prescindere dalla
+    # posizione: il conf originale lascia gli esempi #enable-ipvN=yes in fondo
+    # alla sezione e non devono bastare a sovrascrivere una riga attiva scritta
+    # dall'utente sopra (issue 15).
+    active = None
+    commented = None
+    for line in text.splitlines():
         m = CONF_KEY_RE[which].match(line)
-        if m:
-            return m.group(1).lower() != "no"
+        if not m:
+            continue
+        val = m.group(1).lower() != "no"
+        if line.lstrip().startswith("#"):
+            commented = val
+        else:
+            active = val
+    if active is not None:
+        return active
+    if commented is not None:
+        return commented
     return True
 
 

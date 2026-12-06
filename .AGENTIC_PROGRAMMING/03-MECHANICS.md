@@ -17,6 +17,10 @@
   `{"services":[{name,type,port,txt,file}]}`.
 - Conf: `/etc/avahi/avahi-daemon.conf` [server] `enable-ipv4=`/`enable-ipv6=`
   (default implicito: yes). Modifica riga-per-riga, preserva il resto.
+  - Lettura (parse_conf_bool): ultima riga ATTIVA > ultima riga commentata >
+    default. Le righe commentate sono esempi stock di avahi
+    (`#enable-ipvN=yes`, in fondo alla sezione) e non devono mai sovrascrivere
+    una riga attiva scritta dall'utente, anche se piu' in alto (issue 15).
 
 ## Restore
 - `restore.sh` → `backend.py restore`: riscrive i file dallo stato (idempotente),

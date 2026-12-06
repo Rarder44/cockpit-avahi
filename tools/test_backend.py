@@ -96,6 +96,18 @@ def main():
         r, _ = run(state, svcs, conf, "settings")
         check("setsettings-read", r["ok"] and r["ipv4"] is False and r["ipv6"] is True)
 
+        # 8b) settings-priority: riga attiva batte l'esempio commentato standard,
+        # qualunque sia l'ordine nel file (issue 15)
+        with open(conf, "w") as f:
+            f.write("[server]\n"
+                    "enable-ipv4 = yes\n"
+                    "enable-ipv6 = no\n"
+                    "#host-name=\n"
+                    "#enable-ipv4=yes\n"
+                    "#enable-ipv6=yes\n")
+        r, _ = run(state, svcs, conf, "settings")
+        check("settings-priority", r["ok"] and r["ipv4"] is True and r["ipv6"] is False, str(r))
+
         # 9) restore riscrive file cancellato
         run(state, svcs, conf, "save", json.dumps({"name": "Ssh", "type": "_ssh._tcp", "port": 22}))
         os.remove(os.path.join(svcs, "cockpit-avahi-Ssh.service"))
