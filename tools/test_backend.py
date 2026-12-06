@@ -199,6 +199,20 @@ def main():
         check("migrate-remove", r["ok"])
         run(state, svcs, conf, "remove", json.dumps({"name": "nas.local"}))
 
+        # 6j-bis) issue 24: migrazione che genera DOPPIO nome completo
+        # (v24: "test" con IP + "test.local" solo-nome → entrambi test.local)
+        # deve produrre UNA sola entry fusa (vince il primo IP non-nullo).
+        with open(state, "w") as f:
+            json.dump({"services": [
+                {"name": "test", "ip": "1.2.3.4", "type": None, "port": None, "txt": []},
+                {"name": "test.local", "ip": None, "type": None, "port": None, "txt": []},
+            ]}, f)
+        r, _ = run(state, svcs, conf, "list")
+        dup = [s for s in r["services"] if s["name"] == "test.local"]
+        check("migrate-dedup-one", len(dup) == 1, str(r))
+        check("migrate-dedup-ip", len(dup) == 1 and dup[0]["ip"] == "1.2.3.4", str(r))
+        run(state, svcs, conf, "remove", json.dumps({"name": "test.local"}))
+
         # 6k) issue 23: orphan .service nostro (vecchio filename) → rimosso
         # da restore-files; file altrui intatti.
         orphan = os.path.join(svcs, "cockpit-avahi-old-name.service")

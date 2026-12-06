@@ -143,7 +143,25 @@ def migrate_state(services):
                 s["name"], s["domain"] = short, dom
                 continue
         s["domain"] = "local"
-    return services
+    # issue 24: la migrazione può generare DUE entry con lo stesso nome
+    # completo (v24: "test" + "test.local" → entrambi test.local) → tabella
+    # con righe duplicate (una con IP, una con dash). Dedup: si fondono,
+    # vince il primo valore non-nullo (ordine di stato). Idempotente.
+    seen = {}
+    out = []
+    for s in services:
+        if not isinstance(s, dict) or not s.get("name"):
+            continue
+        fn = full_name(s)
+        if fn in seen:
+            for k in ("ip", "type", "port"):
+                if seen[fn].get(k) is None and s.get(k) is not None:
+                    seen[fn][k] = s[k]
+            seen[fn]["txt"] = seen[fn].get("txt") or s.get("txt") or []
+            continue
+        seen[fn] = s
+        out.append(s)
+    return out
 
 
 def full_name(entry):

@@ -29,7 +29,12 @@
 - **Nome completo = name.domain** (issue 23): il campo Domain è
   user-editable (default `local`); è la chiave unica (upsert) e il nome
   pubblicato. Migrazione v24→v25 in `load_state` (entry senza `domain` →
-  split alla prima punto, else domain=local). Orphan: `rewrite_all_services`
+  split alla prima punto, else domain=local) + DEDUP per nome completo
+  (issue 24: v24 poteva avere "test" E "test.local" → entrambi migravano a
+  test.local, righe duplicate in tabella; si fondono, primo valore
+  non-nullo vince). LA TABELLA LEGGE LO STATO JSON, non il file hosts (che
+  è generato dallo stato: le righe manuali in /etc/avahi/hosts non appaiono
+  in UI; le righe nostre non più in stato vengono rimosse a ogni sync). Orphan: `rewrite_all_services`
   rimuove i `.service` nostri (prefix) non più nello stato — mai file altrui.
 - **Errori publish visibili**: `list` legge `journalctl -u avahi-daemon
   --lines 2000` e riporta per nome l'ultima riga `Static host name X: ...`
