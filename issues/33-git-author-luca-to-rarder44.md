@@ -25,4 +25,18 @@ questa macchina (miei e dell'utente) l'ha usata.
    (il contenuto spedito non cambia).
 
 ## Fatto
-(da compilare)
+- `git config` locale impostato: `Rarder44 <1337415+Rarder44@users.noreply.github.com>`
+  (config globale vuota: il problema era solo la config locale).
+- Riscritta tutta la storia (46 commit, author+committer) con
+  `git filter-branch -f --env-filter ... --tag-name-filter cat -- --all`.
+- I 31 tag remoti (v1..v31) non esistevano nel clone locale: mappatura
+  posizionale vecchia→nuova catena (refs/original) e `git push -f origin
+  --tags`. Verificato: main remoto e v31 puntano ai nuovi SHAs
+  (ac60e02 / 71b129b).
+- Force-push → pipeline run 47716600298: SKIP corretto (diff package/ units/
+  vs v31 = 0) → nessun nuovo release. Releases invariati (31, ultimo v31).
+- Refs di backup `refs/original/*` rimossi.
+
+Nota: `gh release create` senza `--clobber` e il comportamento della
+pipeline sono invariati; solo i SHAs sono nuovi. install.sh dei vecchi
+release continua a funzionare (i tag esistono ancora, ora sui nuovi commit).

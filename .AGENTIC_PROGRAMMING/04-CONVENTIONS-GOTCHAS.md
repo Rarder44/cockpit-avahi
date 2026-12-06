@@ -65,3 +65,12 @@
   anche lo specchietto in `tools/test_release_skip.sh`.
 - `gh release create` NON usa `--clobber`: se il tag esiste, fallisce. È il
   comportamento voluto (freno contro doppi release); non "aggiustarlo".
+- Identità git: la config LOCALE al repo è `Rarder44 <1337415+Rarder44@users.
+  noreply.github.com>` (issue 33). Era rimasta `Luca <luca@users.noreply.
+  github.com>` (lasciata alla creazione del repo) e TUTTI i 45 commit storici
+  l'avevano presa: storia riscritta con filter-branch (author+committer),
+  tag v1..v31 ri-puntati sui commit riscritti (mapping posizionale
+  vecchia→nuova catena), force-push main + tag. Da ora: se un commit esce
+  con autore sbagliato, controllare `git config user.name` DEL REPO (non la
+  globale, qui vuota) PRIMA di tutto. Non fare rebase/cherry-pick su SHAs
+  pre-riscrittura (es. 5c1fbe0, 47715876451...): non esistono più su main.
