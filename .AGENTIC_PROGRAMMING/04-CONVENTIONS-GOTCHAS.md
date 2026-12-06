@@ -25,10 +25,11 @@
   Ripristino manuale di un conf guasto: `sed -i -E 's/^(use-ipv[46])[ \t]+=/\1=/'
   /etc/avahi/avahi-daemon.conf` (+ cancellare le righe `enable-ipvN`), poi
   `systemctl reset-failed avahi-daemon && systemctl start avahi-daemon`.
-- Unicità: il backend forza **name come chiave unica** (un nome = una entry,
-  che può avere IP e/o type; issue 20) — prima era (type, name).
+- Unicità: il backend forza **nome completo name.domain come chiave unica**
+  (un nome = una entry, che può avere IP e/o type; issue 20/23) — prima era
+  (type, name), poi name solo.
 - /etc/avahi/hosts: si gestiscono SOLO le righe di nostra proprietà, per
-  MATCH ESATTO (`"<ip> <name>.local"` come in state); le altre righe del
+  MATCH ESATTO (`"<ip> <name.domain>"` come in state); le altre righe del
   file (manuali, altri pacchetti) non si toccano mai (issue 20).
 - cockpit.spawn superuser: la prima operazione mostra la dialog polkit;
   se l'utente non può fare root, la promise rejecta con access-denied
@@ -37,3 +38,9 @@
   caricare bootstrap di sua testa (vedi pkg/sosreport/index.html).
 - Distinction boot: al boot l'unit restore gira DOPO avahi (After=), così il
   reload post-rewrite funziona.
+- **Workflow release.yml: MAI `${{ GITHUB_REPOSITORY }}`** (issue v25): dentro
+  i `${{ }}` è un *contesto*, e `GITHUB_REPOSITORY` non esiste → workflow
+  INVALIDA, ogni run fallisce a 0s SENZA LOG (si vede solo nella pagina del
+  run: "Unrecognized named-value: 'GITHUB_REPOSITORY'"). Fuori dai `${{ }}`
+  è una env var normale: usare `${GITHUB_REPOSITORY}` (o
+  `${{ github.repository }}` dentro).

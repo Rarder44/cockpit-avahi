@@ -53,5 +53,10 @@ v24→v25 in load_state, full_name, hosts_line `IP name.domain`, .service con
 `<name>` corto e filename slug del nome completo, cleanup_orphans, 
 journal_pub_errors in cmd_list), frontend (campo Domain default local, ⚠ in
 tabella con tooltip), test aggiornati + nuovi (dominio custom, validazioni,
-migrazione, orphan). tools/test_backend.py: TUTTI I TEST PASSATI. Rilasciato
-con il tag successivo (v25).
+migrazione, orphan). tools/test_backend.py: TUTTI I TEST PASSATI.
+RILASCIO: v25 pubblicato. NOTE: (a) il commit skip del release.yml aveva
+introdotto `${{ GITHUB_REPOSITORY }}` (contesto non valido) → workflow
+invalida, TUTTI i run fallivano a 0s senza log (v25 non usciva); corretto
+con l'env var `${GITHUB_REPOSITORY}` (gotcha documentato in 04). (b) Il
+"bug" dell'entry non pubblicata (issue 22) era una collisione mDNS, non un
+bug del plugin.
