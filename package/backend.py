@@ -9,7 +9,9 @@ L'exit code e' sempre 0 (anche in errore): lo stato e' nel JSON
 Comandi:
     list                       elenco servizi + stato avahi
     save       '{"name","ip","type","port","txt":[]}'
-                   ip e type opzionali (ma almeno uno); type => port obbligatorio
+                   ip e type opzionali (ma almeno uno); type => port obbligatorio;
+                   'old' (nome completo precedente) opzionale = rename: rimuove
+                   la riga hosts e il .service della vecchia chiave (issue 31)
     remove     '{"name": "..."}'
     settings                               legge use-ipv4/6 + enable-wide-area
     set-settings '{"ipv4": bool, "ipv6": bool, "wide_area": bool}'
@@ -645,7 +647,15 @@ def cmd_save(args):
     # Nome completo (name.domain) = chiave unica: la riga hosts e il
     # filename .service sono già per-nome, quindi upsert naturale.
     full = f"{v['name']}.{v['domain']}"
+    old = args.get("old")   # rename (issue 31): chiave vecchia, opzionale
     prev_nr = publisher_entries()
+    if isinstance(old, str) and old.strip() and old.strip() != full:
+        # Cleanup della chiave vecchia PRIMA delle scritture nuove: lo slug di
+        # 'old' può coincidere con quello di 'full' (es. a-b.local → a.b.local)
+        # e remove_service dopo write_service cancellerebbe il file nuovo.
+        old = old.strip()
+        remove_service(old)
+        write_hosts_line(old, None)
     if v["type"]:
         write_service(full, v["type"], v["port"], v["txt"])
     else:

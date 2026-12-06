@@ -31,7 +31,12 @@
   21; il modello file lo rende impossibile.)
 - `save` = upsert: riga hosts per nome (vecchia riga con quel nome via,
   nuova `IP nome` in fondo, solo se IP) + .service scritto/rimosso. `remove`
-  = rimuove riga + file (idempotente). Il daemon watcha services/ con
+  = rimuove riga + file (idempotente).
+  **Rename (issue 31)**: `save` accetta `old` (chiave vecchia completa);
+  se diversa da `full`, PRIMA delle scritture nuove fa `remove_service(old)`
+  + `write_hosts_line(old, None)`. L'ordine conta: `slug(old)` può coincidere
+  con `slug(full)` (es. `a-b.local` → `a.b.local`, stesso file .service) e un
+  cleanup AFTER cancellerebbe il file appena scritto. Il daemon watcha services/ con
   inotify e SIGHUP → `static_hosts_load()` (main.c): reload basta, nessun
   restart.
 - **Errori publish visibili**: `list` legge `journalctl -u avahi-daemon

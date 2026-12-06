@@ -117,10 +117,10 @@ const ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" 
 function serviceForm() {
     // Type di default = "-" (non impostato): solo name+IP va in /etc/avahi/hosts,
     // il .service (port/TXT) esiste solo con un type (avahi non sa fare l'altro).
-    // Modalità edit (editing != null): il form si precompila dall'entry e
-    // name/domain restano SBLOCCATI NO → disabled: il nome completo è la chiave
-    // unica dei file (riga hosts + filename .service, upsert per chiave).
-    // Rinominare = remove + add (issue 29).
+    // Modalità edit (editing != null): il form si precompila dall'entry.
+    // Name/domain sono modificabili (issue 31): rinominare cambia la chiave
+    // (riga hosts + filename .service) → save passa 'old' e il backend
+    // pulisce la vecchia chiave.
     const e = editing ? services.find(s => s.name === editing) : null;
     const curType = e ? e.type : null;
     const selType = curType && !COMMON_TYPES.includes(curType) ? "__custom__" : (curType || "");
@@ -132,11 +132,11 @@ function serviceForm() {
         <div class="row2">
             <label>Name
                 <input id="f-name" type="text" placeholder="e.g. Webserver" maxlength="63"
-                    value="${esc(shortName)}" ${e ? "disabled" : ""} />
+                    value="${esc(shortName)}" />
             </label>
             <label>Domain <span class="muted">(default: local)</span>
                 <input id="f-domain" type="text" placeholder="local" maxlength="253"
-                    value="${esc(e ? e.domain : "local")}" ${e ? "disabled" : ""} />
+                    value="${esc(e ? e.domain : "local")}" />
             </label>
         </div>
         <label>IP address <span class="muted">(optional — empty: this machine)</span>
@@ -319,6 +319,9 @@ function formValue() {
         ? document.getElementById("f-txt").value.split("\n").map(l => l.trim()).filter(l => l.length > 0)
         : [];
     return {
+        // old = chiave al momento dell'apertura del form: il backend la usa
+        // per il rename (issue 31); in add è null e viene ignorata.
+        old: editing,
         name: document.getElementById("f-name").value.trim(),
         domain: document.getElementById("f-domain").value.trim() || "local",
         ip: document.getElementById("f-ip").value.trim() || null,

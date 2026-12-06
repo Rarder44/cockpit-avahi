@@ -157,6 +157,57 @@ def main():
         run(state, svcs, conf, "remove", json.dumps({"name": "B.local"}))
         run(state, svcs, conf, "remove", json.dumps({"name": "Web2.local"}))
 
+        # 6h1) rename (issue 31): save con 'old' = vecchia chiave completa →
+        # la riga hosts e il .service vecchi vanno via, i nuovi ci sono.
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "old", "ip": "10.1.1.1", "type": "_http._tcp", "port": 80}))
+        check("rename-setup-ok", r["ok"], str(r))
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "new", "ip": "10.1.1.2", "type": "_http._tcp", "port": 81,
+             "old": "old.local"}))
+        check("rename-ok", r["ok"], str(r))
+        htext = open(HOSTS).read()
+        check("rename-old-line-gone", "old.local" not in htext, htext)
+        check("rename-new-line", "10.1.1.2 new.local" in htext, htext)
+        check("rename-old-service-gone",
+              not os.path.exists(os.path.join(svcs, "cockpit-avahi-old-local.service")))
+        check("rename-new-service",
+              os.path.exists(os.path.join(svcs, "cockpit-avahi-new-local.service")))
+        r, _ = run(state, svcs, conf, "list")
+        names = [s["name"] for s in r["services"]]
+        check("rename-list-one", "new.local" in names and "old.local" not in names, str(r))
+
+        # 6h2) rename con slug in collisione: a-b.local → a.b.local
+        # (STESSO file .service: il cleanup deve precedere la scrittura nuova,
+        # altrimenti remove_service(old) cancella il file appena scritto).
+        fcol = os.path.join(svcs, "cockpit-avahi-a-b-local.service")
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "a-b", "ip": "10.1.1.3", "type": "_ftp._tcp", "port": 21}))
+        check("rename2-setup", r["ok"] and os.path.exists(fcol), str(r))
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "a", "domain": "b.local", "ip": "10.1.1.4",
+             "type": "_ftp._tcp", "port": 22, "old": "a-b.local"}))
+        check("rename2-ok", r["ok"], str(r))
+        htext = open(HOSTS).read()
+        check("rename2-old-gone", "a-b.local" not in htext, htext)
+        check("rename2-new", "10.1.1.4 a.b.local" in htext, htext)
+        ftext = open(fcol).read() if os.path.exists(fcol) else ""
+        check("rename2-service-survives",
+              "<name>a.b.local</name>" in ftext and "<port>22</port>" in ftext, ftext)
+
+        # 6h3) 'old' identico o fantasma = non è un errore (no-op)
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "a", "domain": "b.local", "ip": "10.1.1.5", "old": "a.b.local"}))
+        check("rename-same-old-ok", r["ok"], str(r))
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "a", "domain": "b.local", "ip": "10.1.1.6", "old": "ghost.nowhere"}))
+        check("rename-ghost-old-ok", r["ok"], str(r))
+        htext = open(HOSTS).read()
+        check("rename-final", "10.1.1.6 a.b.local" in htext
+              and "ghost.nowhere" not in htext, htext)
+        run(state, svcs, conf, "remove", json.dumps({"name": "new.local"}))
+        run(state, svcs, conf, "remove", json.dumps({"name": "a.b.local"}))
+
         # 6i) issue 23: campo Domain — nome completo = name.domain
         r, _ = run(state, svcs, conf, "save", json.dumps(
             {"name": "test", "domain": "corp", "ip": "1.2.3.4"}))

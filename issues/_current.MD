@@ -1,1 +1,1 @@
-— (30 fatto: bump via gh api autenticato + guard; v30 pubblicata)
+31-edit-name-and-domain (in corso)
