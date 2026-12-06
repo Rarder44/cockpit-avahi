@@ -45,7 +45,8 @@ jobs:
 
       - name: Genera install.sh + zip file
         if: steps.ver.outputs.skip != 'true'
-        run: bash tools/generate_install.sh -V "${{ steps.ver.outputs.version }}" -R "${{ GITHUB_REPOSITORY }}"
+        # ${GITHUB_REPOSITORY} è una env var (dentro ${{ }} va github.repository)
+        run: bash tools/generate_install.sh -V "${{ steps.ver.outputs.version }}" -R "${GITHUB_REPOSITORY}"
 
       - name: Pubblica GitHub Release
         # Token del repo (secret CI_PAT): il GITHUB_TOKEN default e' limitato da
