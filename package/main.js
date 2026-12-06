@@ -35,7 +35,7 @@ function api(cmd, args) {
             try {
                 resolve(JSON.parse(out));
             } catch (e) {
-                reject(new Error("risposta non valida dal backend: " + out));
+                reject(new Error("invalid response from backend: " + out));
             }
         }).catch((e) => reject(e));
     });
@@ -76,9 +76,9 @@ function updateBanner() {
 
 function header() {
     const badge = avahi.running
-        ? '<span class="badge on">avahi attivo</span>'
-        : '<span class="badge off">avahi fermo</span>';
-    const enabled = avahi.enabled ? "abilitato" : "disabilitato";
+        ? '<span class="badge on">avahi running</span>'
+        : '<span class="badge off">avahi stopped</span>';
+    const enabled = avahi.enabled ? "enabled" : "disabled";
     return `<header class="page-head">
         <h1>mDNS (Avahi)</h1>
         ${badge}<span class="muted">${enabled}</span>
@@ -96,7 +96,7 @@ function tabBar() {
 function mdnsPanel() {
     return `<section class="panel">
         ${formOpen ? serviceForm() : ""}
-        <button id="btn-add" class="btn primary" ${busy ? "disabled" : ""}>+ Aggiungi servizio</button>
+        <button id="btn-add" class="btn primary" ${busy ? "disabled" : ""}>+ Add service</button>
         ${servicesTable()}
     </section>`;
 }
@@ -120,7 +120,7 @@ function serviceForm() {
         </div>
         <label id="f-type-custom-wrap" class="hidden">
             Type custom
-            <input id="f-type-custom" type="text" placeholder="_nome._tcp" />
+            <input id="f-type-custom" type="text" placeholder="_name._tcp" />
         </label>
         <label>TXT records <span class="muted">(one per line, key=value)</span>
             <textarea id="f-txt" rows="3" placeholder="path=/&#10;ext=1"></textarea>

@@ -62,6 +62,16 @@ AVAHID=avahi-daemon
 
 have_systemd() { command -v systemctl >/dev/null 2>&1; }
 
+have_cockpit() {
+    command -v cockpit >/dev/null 2>&1 && return 0
+    [ -d /usr/share/cockpit ] && return 0        # pagine cockpit di sistema
+    [ -d /usr/lib/cockpit ] && return 0
+    have_systemd && systemctl list-unit-files 2>/dev/null | grep -q '^cockpit\.service' && return 0
+    # flatpak/altre installazioni: cockpit in ascolto su 9090
+    command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ':9090 ' && return 0
+    return 1
+}
+
 if [ "$(id -u)" -ne 0 ]; then
     echo "ERROR: must be run as root." >&2
     echo "  Correct usage:  curl -fsSL <url> | sudo bash" >&2
@@ -130,8 +140,7 @@ do_install() {
     install_avahi
 
     # Check cockpit (warning solo: la pagina funziona comunque se cockpit c'e').
-    if ! (have_systemd && systemctl list-unit-files 2>/dev/null | grep -q '^cockpit\.') \
-       && ! command -v cockpit >/dev/null 2>&1; then
+    if ! have_cockpit; then
         echo "WARNING: cockpit does not seem to be installed (the page will not be visible until it is)."
     fi
 
