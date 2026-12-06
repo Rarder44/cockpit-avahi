@@ -1,0 +1,38 @@
+# cockpit-avahi — pipeline di rilascio.
+# Su ogni push su main: versione = ultimo release GitHub + 1,
+# rigenera dist/install.sh con quella versione e il repo corrente,
+# e pubblica un GitHub Release "vN" con install.sh come asset.
+# Niente file VERSION nel repo e niente commit da CI: la versione "vecchia"
+# e' sempre l'ultimo tag pubblicato (evita il loop push->bump->push).
+name: publish
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bump versione (ultimo release + 1)
+        id: ver
+        run: |
+          LAST=$(curl -fsSL -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=1" \
+            2>/dev/null | grep -m1 -o '"tag_name": *"[^"]*"' | grep -o '[0-9]\+' | head -1 || true)
+          NEW=$(( ${LAST:-0} + 1 ))
+          echo "version=$NEW" >> "$GITHUB_OUTPUT"
+          echo "Pubblico v$NEW (precedente: ${LAST:-nessuna})"
+
+      - name: Genera install.sh
+        run: bash tools/generate_install.sh -V "${{ steps.ver.outputs.version }}" -R "${GITHUB_REPOSITORY}"
+
+      - name: Pubblica GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "v${{ steps.ver.outputs.version }}" \
+          --title "v${{ steps.ver.outputs.version }}" \
+          --notes "cockpit-avahi v${{ steps.ver.outputs.version }}" \
+          dist/install.sh

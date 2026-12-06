@@ -1,0 +1,26 @@
+{
+    "requires": {
+        "cockpit": "250"
+    },
+    "content-security-policy": "script-src 'self' 'wasm-unsafe-eval'; default-src 'self'; object-src 'none'",
+    "menu": {
+        "avahi": {
+            "label": "mDNS (Avahi)",
+            "order": 35,
+            "path": "index.html",
+            "comment": "Publish and configure mDNS/DNS-SD services via avahi-daemon",
+            "icon": "icon.svg",
+            "docs": [
+                {
+                    "label": "avahi documentation",
+                    "url": "https://avahi.org/"
+                }
+            ],
+            "keywords": [
+                {
+                    "matches": ["mdns", "avahi", "bonjour", "dns-sd", "service", "discovery"]
+                }
+            ]
+        }
+    }
+}

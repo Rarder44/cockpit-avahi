@@ -1,0 +1,45 @@
+# Mechanics
+
+## Flusso UI → backend
+1. `main.js` fa `cockpit.spawn(["python3", BACKEND, CMD, JSON], {superuser:"require"})`.
+   Prima chiamata come root apre la dialog polkit.
+2. `backend.py` esegue UNA operazione e stampa UNA riga JSON su stdout
+   (`{"ok":..., }`), exit code sempre 0 → la promise di spawn resolve sempre;
+   i problemi (permesso negato, python mancante) arrivano come problem/reject
+   della promise e vengono mostrati in alert.
+3. `main.js` al close fa `JSON.parse(stdout)` e ri-renderizza.
+
+## File di avahi
+- Servizi: `/etc/avahi/services/cockpit-avahi-<slug>.service` (solo prefix nostri).
+  Il daemon watcha questa dir con inotify (avahi-daemon/main.c) → modifica di
+  file = hot reload, senza restart.
+- Stato source-of-truth: `/etc/avahi/cockpit-avahi.json` =
+  `{"services":[{name,type,port,txt,file}]}`.
+- Conf: `/etc/avahi/avahi-daemon.conf` [server] `enable-ipv4=`/`enable-ipv6=`
+  (default implicito: yes). Modifica riga-per-riga, preserva il resto.
+
+## Restore
+- `restore.sh` → `backend.py restore`: riscrive i file dallo stato (idempotente),
+  se avahi attivo fa reload (fallback restart), se spento prova start (best effort).
+- Punti di innesco: ExecStartPost drop-in (ogni (ri)start di avahi via systemd)
+  + unit oneshot al boot (After=avahi-daemon).
+
+## Auto-update
+- Versione installata = costante `VERSION` in backend.py, iniettata nel base64
+  da `tools/generate_install.sh -V N` (il sorgente resta "dev").
+- `update-check`: GET `api.github.com/repos/<UPDATE_REPO>/releases/latest`
+  (urllib stdlib, timeout 30s; override env solo per test:
+  AVAHI_COCKPIT_UPDATE_API/REPO/VERSION). Errore rete = ok:true +
+  update_available:false (niente banner, nessun allarme). Confronto:
+  `latest > int(installed)`; installed non numerico ("dev") => disponibile
+  se esiste un release.
+- `update`: scarica l'asset `install.sh` (browser_download_url) in
+  /tmp/cockpit-avahi-update-<pid>.sh e lo esegue con bash (timeout 300s).
+  L'installer sovrascrive i file della pagina: sicuro anche se il backend in
+  esecuzione è proprio quel file (python l'ha già letto; rewrite su inode
+  attivo ok su Linux). Restituisce coda dell'output + version letta a disco.
+- UI: `checkUpdate()` all'apertura (silenziosa, mai bloccante); banner
+  `.update-banner` con **Installa** (api "update") e **Più tardi**.
+- Pipeline: `.github/workflows/release.yml` su push a main:
+  ultimo release + 1 => `generate_install.sh -V N -R $GITHUB_REPOSITORY` =>
+  `gh release create vN dist/install.sh`.

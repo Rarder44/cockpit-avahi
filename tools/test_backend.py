@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Test di backend.py in sandbox (dir temporanea, no systemd).
+
+Ogni test copre UNA cosa. Esegue:
+  python3 tools/test_backend.py
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+BACKEND = os.path.join(os.path.dirname(__file__), "..", "package", "backend.py")
+
+FAILS = []
+
+
+def run(state, services_dir, conf, *extra, env_extra=None):
+    env = dict(os.environ,
+               AVAHI_COCKPIT_STATE=state,
+               AVAHI_COCKPIT_SERVICES_DIR=services_dir,
+               AVAHI_COCKPIT_CONF=conf,
+               AVAHI_COCKPIT_NO_SYSTEMCTL="1")
+    if env_extra:
+        env.update(env_extra)
+    p = subprocess.run([sys.executable, BACKEND] + list(extra),
+                       capture_output=True, text=True, env=env)
+    # Una riga JSON su stdout, sempre.
+    line = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else "{}"
+    return json.loads(line), p
+
+
+def check(name, cond, detail=""):
+    if cond:
+        print(f"PASS {name}")
+    else:
+        print(f"FAIL {name} {detail}")
+        FAILS.append(name)
+
+
+def main():
+    with tempfile.TemporaryDirectory() as d:
+        state = os.path.join(d, "state.json")
+        svcs = os.path.join(d, "services")
+        conf = os.path.join(d, "avahi-daemon.conf")
+        open(conf, "w").write("[server]\n# un po' di roba\nhost-name = test\n")
+
+        # 1) list iniziale: vuoto
+        r, _ = run(state, svcs, conf, "list")
+        check("list-empty", r["ok"] and r["services"] == [])
+
+        # 2) save + list round-trip
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "Web", "type": "_http._tcp", "port": 8080, "txt": ["a=b", "path=/"]}))
+        check("save-ok", r["ok"], str(r))
+        fname = os.path.join(svcs, "cockpit-avahi-Web.service")
+        check("save-file", os.path.exists(fname))
+        content = open(fname).read() if os.path.exists(fname) else ""
+        check("save-file-xml", "_http._tcp" in content and "<port>8080</port>" in content
+              and "<txt-record>a=b</txt-record>" in content)
+        r, _ = run(state, svcs, conf, "list")
+        check("save-list", r["ok"] and len(r["services"]) == 1 and r["services"][0]["name"] == "Web")
+
+        # 3) duplicate (type,name) rifiutato
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "Web", "type": "_http._tcp", "port": 1}))
+        check("save-dup-rejected", not r["ok"] and "gi" in r.get("error", ""))
+
+        # 4) type invalido rifiutato
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "X", "type": "http", "port": 80}))
+        check("save-badtype", not r["ok"])
+        # 5) port fuori range rifiutato
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "X", "type": "_x._tcp", "port": 99999}))
+        check("save-badport", not r["ok"])
+
+        # 6) remove
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "Web"}))
+        check("remove-ok", r["ok"])
+        check("remove-file", not os.path.exists(fname))
+        r, _ = run(state, svcs, conf, "list")
+        check("remove-list", r["ok"] and r["services"] == [])
+
+        # 7) settings: default quando righe assenti = yes
+        r, _ = run(state, svcs, conf, "settings")
+        check("settings-default", r["ok"] and r["ipv4"] is True and r["ipv6"] is True)
+
+        # 8) set-settings scrive le righe e preserva il resto
+        r, _ = run(state, svcs, conf, "set-settings", json.dumps({"ipv4": False}))
+        check("setsettings-ok", r["ok"], str(r))
+        text = open(conf).read()
+        check("setsettings-line", "enable-ipv4 = no" in text)
+        check("setsettings-keep", "host-name = test" in text)
+        r, _ = run(state, svcs, conf, "settings")
+        check("setsettings-read", r["ok"] and r["ipv4"] is False and r["ipv6"] is True)
+
+        # 9) restore riscrive file cancellato
+        run(state, svcs, conf, "save", json.dumps({"name": "Ssh", "type": "_ssh._tcp", "port": 22}))
+        os.remove(os.path.join(svcs, "cockpit-avahi-Ssh.service"))
+        r, _ = run(state, svcs, conf, "restore")
+        check("restore-ok", r["ok"] and r.get("message", "").startswith("1"), str(r))
+        check("restore-file", os.path.exists(os.path.join(svcs, "cockpit-avahi-Ssh.service")))
+
+        # 10) auto-update: API release finta (file://) + install.sh finto
+        marker = os.path.join(d, "marker_updated")
+        fake_inst = os.path.join(d, "install_new.sh")
+        open(fake_inst, "w").write(f"#!/bin/sh\ntouch {marker}\nexit 0\n")
+        api_json = os.path.join(d, "latest.json")
+        open(api_json, "w").write(json.dumps(
+            {"tag_name": "v9",
+             "assets": [{"name": "install.sh", "browser_download_url": "file://" + fake_inst}]}))
+        upd = {"AVAHI_COCKPIT_UPDATE_REPO": "x/y",
+               "AVAHI_COCKPIT_UPDATE_API": "file://" + api_json}
+        r, _ = run(state, svcs, conf, "update-check", env_extra=upd)
+        check("update-check-available",
+              r["ok"] and r["update_available"] is True and r["latest"] == 9
+              and r["installed"] == "dev", str(r))
+        same = dict(upd, AVAHI_COCKPIT_VERSION="9")
+        r, _ = run(state, svcs, conf, "update-check", env_extra=same)
+        check("update-check-same",
+              r["ok"] and r["update_available"] is False, str(r))
+        r, _ = run(state, svcs, conf, "update-check", env_extra={"AVAHI_COCKPIT_UPDATE_REPO": ""})
+        check("update-check-unconfigured", r["ok"] and r["configured"] is False, str(r))
+        r, _ = run(state, svcs, conf, "update", env_extra=upd)
+        check("update-ok", r["ok"] and "v9" in r.get("message", ""), str(r))
+        check("update-ran", os.path.exists(marker))
+
+    print()
+    if FAILS:
+        print(f"FAIL: {len(FAILS)} test falliti: {FAILS}")
+        return 1
+    print("TUTTI I TEST PASSATI")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

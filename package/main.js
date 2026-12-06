@@ -1,0 +1,357 @@
+/* mDNS (Avahi) — pagina cockpit. Vanilla JS, senza build.
+ * Parla con backend.py tramite cockpit.spawn (superuser).
+ */
+"use strict";
+
+const BACKEND = "/usr/local/share/cockpit/cockpit-avahi/backend.py";
+
+const COMMON_TYPES = [
+    "_http._tcp", "_https._tcp", "_ssh._tcp", "_ip6-sshp._tcp",
+    "_ipp._tcp", "_ipps._tcp", "_smb._tcp", "_sftp._tcp", "_ftp._tcp",
+    "_print._tcp", "_printers._tcp", "_screen-share._tcp",
+    "_gnome-remote-desktop._tcp", "_workstation._tcp", "_info._tcp",
+];
+
+let services = [];
+let avahi = { running: false, enabled: false };
+let settings = { ipv4: true, ipv6: true };
+let tab = "mdns";
+let formOpen = false;
+let busy = false;
+let update = null; // {available, installed, latest} — banner aggiornamento
+
+// ===== Backend =====
+
+function api(cmd, args) {
+    const argv = ["python3", BACKEND, cmd];
+    if (args !== undefined)
+        argv.push(JSON.stringify(args));
+    return new Promise((resolve, reject) => {
+        let out = "";
+        const proc = cockpit.spawn(argv, { superuser: "require" });
+        proc.onmessage = (msg) => { out += msg; };
+        proc.onmessageerror = (msg) => { out += msg; };
+        proc.then(() => {
+            try {
+                resolve(JSON.parse(out));
+            } catch (e) {
+                reject(new Error("risposta non valida dal backend: " + out));
+            }
+        }).catch((e) => reject(e));
+    });
+}
+
+// ===== Stato UI =====
+
+let notice = null; // {kind, text}
+
+function setNotice(kind, text) {
+    notice = { kind, text };
+}
+
+function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+// ===== Rendering =====
+
+function render() {
+    const app = document.getElementById("app");
+    app.innerHTML = updateBanner() + header() + tabBar()
+        + (tab === "mdns" ? mdnsPanel() : settingsPanel()) + noticeBox();
+    attachEvents();
+}
+
+function updateBanner() {
+    if (!update || !update.available)
+        return "";
+    return `<div class="update-banner">
+        <span><b>Nuova versione ${esc(update.latest)} disponibile</b> <span class="muted">(installata: ${esc(update.installed)})</span></span>
+        <span class="spacer"></span>
+        <button id="btn-install-update" class="btn primary" ${busy ? "disabled" : ""}>Installa</button>
+        <button id="btn-dismiss-update" class="btn" ${busy ? "disabled" : ""}>Più tardi</button>
+    </div>`;
+}
+
+function header() {
+    const badge = avahi.running
+        ? '<span class="badge on">avahi attivo</span>'
+        : '<span class="badge off">avahi fermo</span>';
+    const enabled = avahi.enabled ? "abilitato" : "disabilitato";
+    return `<header class="page-head">
+        <h1>mDNS (Avahi)</h1>
+        ${badge}<span class="muted">${enabled}</span>
+        <button id="btn-refresh" class="btn" ${busy ? "disabled" : ""}>Aggiorna</button>
+    </header>`;
+}
+
+function tabBar() {
+    return `<nav class="tabs">
+        <button class="tab ${tab === "mdns" ? "active" : ""}" data-tab="mdns">mDNS</button>
+        <button class="tab ${tab === "settings" ? "active" : ""}" data-tab="settings">Settings</button>
+    </nav>`;
+}
+
+function mdnsPanel() {
+    return `<section class="panel">
+        ${formOpen ? serviceForm() : ""}
+        <button id="btn-add" class="btn primary" ${busy ? "disabled" : ""}>+ Aggiungi servizio</button>
+        ${servicesTable()}
+    </section>`;
+}
+
+function serviceForm() {
+    return `<div class="card form-card">
+        <h3>Nuovo servizio mDNS</h3>
+        <label>Name
+            <input id="f-name" type="text" placeholder="es. Webserver" maxlength="63" />
+        </label>
+        <div class="row2">
+            <label>Type
+                <select id="f-type">
+                    ${COMMON_TYPES.map(t => `<option value="${t}">${t}</option>`).join("")}
+                    <option value="__custom__">custom…</option>
+                </select>
+            </label>
+            <label>Porta
+                <input id="f-port" type="number" min="1" max="65535" placeholder="8080" />
+            </label>
+        </div>
+        <label id="f-type-custom-wrap" class="hidden">
+            Type custom
+            <input id="f-type-custom" type="text" placeholder="_nome._tcp" />
+        </label>
+        <label>TXT records <span class="muted">(uno per riga, key=value)</span>
+            <textarea id="f-txt" rows="3" placeholder="path=/&#10;ext=1"></textarea>
+        </label>
+        <div class="form-actions">
+            <button id="f-save" class="btn primary" ${busy ? "disabled" : ""}>Salva</button>
+            <button id="f-cancel" class="btn">Annulla</button>
+        </div>
+    </div>`;
+}
+
+function servicesTable() {
+    if (!services.length)
+        return `<p class="empty">Nessun servizio mDNS definito.</p>`;
+    const rows = services.map(s => `
+        <tr>
+            <td>${esc(s.name)}</td>
+            <td>${esc(s.type)}</td>
+            <td>${esc(s.port)}</td>
+            <td class="txt">${(s.txt || []).map(esc).join(", ") || "<i>—</i>"}</td>
+            <td><button class="btn danger" data-del="${esc(s.name)}">Elimina</button></td>
+        </tr>`).join("");
+    return `<table class="svc-table">
+        <thead><tr><th>Name</th><th>Type</th><th>Porta</th><th>TXT</th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+    </table>`;
+}
+
+function settingsPanel() {
+    return `<section class="panel">
+        <div class="card form-card">
+            <h3>avahi-daemon</h3>
+            <p class="muted">Modifica /etc/avahi/avahi-daemon.conf (sezione [server]). Il cambio richiede il riavvio di avahi, fatto automaticamente.</p>
+            <label class="check">
+                <input id="s-ipv4" type="checkbox" ${settings.ipv4 ? "checked" : ""} />
+                Use IPv4
+            </label>
+            <label class="check">
+                <input id="s-ipv6" type="checkbox" ${settings.ipv6 ? "checked" : ""} />
+                Use IPv6
+            </label>
+            <div class="form-actions">
+                <button id="btn-save-settings" class="btn primary" ${busy ? "disabled" : ""}>Salva</button>
+            </div>
+        </div>
+    </section>`;
+}
+
+function noticeBox() {
+    if (!notice)
+        return "";
+    return `<div class="notice ${notice.kind}">${esc(notice.text)}</div>`;
+}
+
+// ===== Eventi =====
+
+function attachEvents() {
+    document.querySelectorAll(".tab").forEach(b => {
+        b.onclick = () => { tab = b.dataset.tab; formOpen = false; render(); };
+    });
+    document.getElementById("btn-refresh").onclick = refresh;
+
+    const inst = document.getElementById("btn-install-update");
+    if (inst)
+        inst.onclick = installUpdate;
+    const dis = document.getElementById("btn-dismiss-update");
+    if (dis)
+        dis.onclick = () => { update = null; render(); };
+
+    const add = document.getElementById("btn-add");
+    if (add)
+        add.onclick = () => { formOpen = true; render(); };
+
+    const fType = document.getElementById("f-type");
+    if (fType) {
+        const toggleCustom = () => {
+            const w = document.getElementById("f-type-custom-wrap");
+            w.classList.toggle("hidden", fType.value !== "__custom__");
+        };
+        fType.onchange = toggleCustom;
+        toggleCustom();
+        document.getElementById("f-save").onclick = saveService;
+        document.getElementById("f-cancel").onclick = () => { formOpen = false; render(); };
+    }
+
+    document.querySelectorAll("[data-del]").forEach(b => {
+        b.onclick = () => removeService(b.dataset.del);
+    });
+
+    const saveSettings = document.getElementById("btn-save-settings");
+    if (saveSettings)
+        saveSettings.onclick = saveSettingsCmd;
+}
+
+// ===== Azioni =====
+
+function setBusy(v) {
+    busy = v;
+    render();
+}
+
+async function refresh() {
+    setBusy(true);
+    try {
+        const [list, st] = await Promise.all([api("list"), api("settings")]);
+        if (!list.ok) throw new Error(list.error);
+        services = list.services;
+        avahi = list.avahi;
+        if (!st.ok) throw new Error(st.error);
+        settings.ipv4 = st.ipv4;
+        settings.ipv6 = st.ipv6;
+        setNotice("ok", "Dati aggiornati.");
+    } catch (e) {
+        setNotice("err", String(e.message || e));
+    }
+    setBusy(false);
+}
+
+function formValue() {
+    const typeSel = document.getElementById("f-type").value;
+    const type = typeSel === "__custom__"
+        ? document.getElementById("f-type-custom").value.trim()
+        : typeSel;
+    const txt = document.getElementById("f-txt").value.split("\n")
+        .map(l => l.trim()).filter(l => l.length > 0);
+    return {
+        name: document.getElementById("f-name").value.trim(),
+        type,
+        port: parseInt(document.getElementById("f-port").value, 10),
+        txt,
+    };
+}
+
+async function saveService() {
+    const args = formValue();
+    if (!args.name) { setNotice("err", "Inserisci un nome."); render(); return; }
+    setBusy(true);
+    try {
+        const r = await api("save", args);
+        if (!r.ok) throw new Error(r.error);
+        if (r.note) setNotice("err", r.note);
+        else setNotice("ok", r.message);
+        formOpen = false;
+        await reloadLists();
+    } catch (e) {
+        setNotice("err", String(e.message || e));
+    }
+    setBusy(false);
+}
+
+async function removeService(name) {
+    if (!window.confirm("Eliminare il servizio mDNS " + name + "?"))
+        return;
+    setBusy(true);
+    try {
+        const r = await api("remove", { name });
+        if (!r.ok) throw new Error(r.error);
+        setNotice("ok", r.message);
+        await reloadLists();
+    } catch (e) {
+        setNotice("err", String(e.message || e));
+    }
+    setBusy(false);
+}
+
+async function saveSettingsCmd() {
+    const args = {
+        ipv4: document.getElementById("s-ipv4").checked,
+        ipv6: document.getElementById("s-ipv6").checked,
+    };
+    setBusy(true);
+    try {
+        const r = await api("set-settings", args);
+        if (!r.ok) throw new Error(r.error);
+        settings.ipv4 = r.ipv4;
+        settings.ipv6 = r.ipv6;
+        setNotice(r.note ? "err" : "ok", r.note || r.message);
+        await reloadLists();
+    } catch (e) {
+        setNotice("err", String(e.message || e));
+    }
+    setBusy(false);
+}
+
+async function reloadLists() {
+    try {
+        const list = await api("list");
+        if (list.ok) {
+            services = list.services;
+            avahi = list.avahi;
+        }
+    } catch (e) {
+        // Non bloccante: lo stato mostrera' l'errore al prossimo refresh.
+    }
+}
+
+// ===== Aggiornamento =====
+
+async function checkUpdate() {
+    try {
+        const r = await api("update-check");
+        if (r && r.ok && r.update_available)
+            update = { available: true, installed: r.installed, latest: r.latest };
+        else
+            update = null;
+        render();
+    } catch (e) {
+        // Non bloccante: se la check non funziona, niente banner.
+    }
+}
+
+async function installUpdate() {
+    setBusy(true);
+    try {
+        const r = await api("update");
+        if (!r.ok) throw new Error(r.error);
+        setNotice("ok", r.message);
+        update = null;
+        await reloadLists();
+    } catch (e) {
+        setNotice("err", String(e.message || e));
+    }
+    setBusy(false);
+}
+
+// ===== Start =====
+
+function main() {
+    render();
+    refresh();
+    checkUpdate();
+}
+
+document.addEventListener("DOMContentLoaded", main);

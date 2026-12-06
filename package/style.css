@@ -1,0 +1,151 @@
+/* Stile pagina mDNS (Avahi). Classi proprie, dipendenze minime dal tema. */
+
+.avahi-page {
+    --fg: #151515;
+    --muted: #6a6c6e;
+    --border: #d2d2d4;
+    --bg-card: #fff;
+    --bg-page: #f5f5f7;
+    --primary: #06c;
+    --ok-bg: #e7f7e7;
+    --ok-fg: #1e5631;
+    --err-bg: #fdecec;
+    --err-fg: #7a1c1c;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 1rem 1.5rem 3rem;
+    color: var(--fg);
+    font-size: 14px;
+}
+
+/* Header */
+.page-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.5rem;
+}
+.page-head h1 {
+    font-size: 22px;
+    font-weight: 600;
+    margin: 0.5rem 0;
+}
+.muted { color: var(--muted); }
+
+.badge {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 10px;
+    font-size: 12px;
+}
+.badge.on { background: var(--ok-bg); color: var(--ok-fg); }
+.badge.off { background: #eee; color: #555; }
+
+/* Tabs */
+.tabs {
+    display: flex;
+    gap: 0.25rem;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 1rem;
+}
+.tab {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 0.6rem 1rem;
+    font-size: 14px;
+    cursor: pointer;
+    color: var(--muted);
+}
+.tab.active {
+    color: var(--fg);
+    border-bottom-color: var(--primary);
+    font-weight: 600;
+}
+
+/* Bottoni */
+.btn {
+    display: inline-block;
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: #fff;
+    cursor: pointer;
+    font-size: 13px;
+}
+.btn:hover:not(:disabled) { background: #f0f0f2; }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: #059; }
+.btn.danger { color: #b02a2a; border-color: #e0b3b3; }
+.btn.danger:hover:not(:disabled) { background: #fbecec; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+
+/* Card / form */
+.card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+}
+.card h3 { margin: 0 0 0.75rem; font-size: 15px; }
+label { display: block; margin-bottom: 0.75rem; font-size: 13px; }
+label .muted { font-weight: normal; }
+input[type=text], input[type=number], select, textarea {
+    width: 100%;
+    margin-top: 4px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 13px;
+    box-sizing: border-box;
+    background: #fff;
+}
+input:focus, select:focus, textarea:focus {
+    outline: 2px solid var(--primary);
+    outline-offset: -1px;
+}
+.row2 { display: flex; gap: 1rem; }
+.row2 > label { flex: 1; }
+.form-actions { margin-top: 0.5rem; }
+.form-actions .btn { margin-right: 0.5rem; }
+.hidden { display: none; }
+label.check { display: flex; align-items: center; gap: 0.5rem; }
+label.check input { width: auto; margin: 0; }
+
+/* Tabella servizi */
+.svc-table { width: 100%; border-collapse: collapse; }
+.svc-table th, .svc-table td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+}
+.svc-table th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+.svc-table .txt { color: var(--muted); }
+.empty { color: var(--muted); padding: 1rem 0; }
+
+/* Banner aggiornamento */
+.update-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 10px 14px;
+    margin-bottom: 1rem;
+    background: #fff8e1;
+    border: 1px solid #e8d48b;
+    border-radius: 4px;
+    color: #5c4d1f;
+    font-size: 13px;
+}
+.update-banner .spacer { flex: 1; }
+
+/* Notice */
+.notice {
+    padding: 10px 14px;
+    border-radius: 4px;
+    margin-bottom: 1rem;
+    font-size: 13px;
+}
+.notice.ok { background: var(--ok-bg); color: var(--ok-fg); }
+.notice.err { background: var(--err-bg); color: var(--err-fg); }
