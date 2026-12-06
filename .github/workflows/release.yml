@@ -30,6 +30,8 @@ jobs:
         run: bash tools/generate_install.sh -V "${{ steps.ver.outputs.version }}" -R "${GITHUB_REPOSITORY}"
 
       - name: Pubblica GitHub Release
+        # Token del repo (secret CI_PAT): il GITHUB_TOKEN default e' limitato da
+        # Settings>Actions>Workflow permissions; CI_PAT e' quello di auth device.
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.CI_PAT }}
         run: gh release create "v${{ steps.ver.outputs.version }}" --title "v${{ steps.ver.outputs.version }}" --notes "cockpit-avahi v${{ steps.ver.outputs.version }}" dist/install.sh
