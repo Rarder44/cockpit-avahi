@@ -15,12 +15,21 @@
   file = hot reload, senza restart.
 - Stato source-of-truth: `/etc/avahi/cockpit-avahi.json` =
   `{"services":[{name,type,port,txt,file}]}`.
-- Conf: `/etc/avahi/avahi-daemon.conf` [server] `enable-ipv4=`/`enable-ipv6=`
+- Conf: `/etc/avahi/avahi-daemon.conf` [server] `use-ipv4=`/`use-ipv6=`
   (default implicito: yes). Modifica riga-per-riga, preserva il resto.
-  - Lettura (parse_conf_bool): ultima riga ATTIVA > ultima riga commentata >
-    default. Le righe commentate sono esempi stock di avahi
-    (`#enable-ipvN=yes`, in fondo alla sezione) e non devono mai sovrascrivere
-    una riga attiva scritta dall'utente, anche se piu' in alto (issue 15).
+  - Chiavi: avahi moderno legge SOLO `use-ipvN` (verificato in
+    avahi-daemon/main.c); `enable-ipvN` e' il nome legacy (< 0.7), ignorato dai
+    daemon attuali. Se la chiave moderna c'e', vince SEMPRE su quella legacy,
+    in qualsiasi ordine (come fa avahi). Solo se non c'e' nessuna `use-ipvN`
+    si legge la legacy. (issue 17 — prima il backend usava solo i nomi legacy:
+    read → default sempre true; write → righe ininfluenti per avahi.)
+  - Lettura (parse_conf_bool): stessa semantica del daemon — scansione
+    top-down, ultima riga ATTIVA vince, commenti ignorati, default yes.
+    Gli esempi commentati stock (`#use-ipvN=yes` in fondo) non contano mai
+    (issue 15/17).
+  - Scrittura (set_conf_bool): sostituisce la prima riga attiva esistente
+    (moderna prima di legacy, chiave preservata); se non c'e', appende
+    `use-ipvN` in [server]. Non tocca i commenti.
 
 ## Restore
 - `restore.sh` → `backend.py restore`: riscrive i file dallo stato (idempotente),

@@ -91,22 +91,42 @@ def main():
         r, _ = run(state, svcs, conf, "set-settings", json.dumps({"ipv4": False}))
         check("setsettings-ok", r["ok"], str(r))
         text = open(conf).read()
-        check("setsettings-line", "enable-ipv4 = no" in text)
+        check("setsettings-line", "use-ipv4 = no" in text)
         check("setsettings-keep", "host-name = test" in text)
         r, _ = run(state, svcs, conf, "settings")
         check("setsettings-read", r["ok"] and r["ipv4"] is False and r["ipv6"] is True)
 
-        # 8b) settings-priority: riga attiva batte l'esempio commentato standard,
-        # qualunque sia l'ordine nel file (issue 15)
+        # 8b) settings-priority: l'ultima riga ATTIVA vince e gli esempi
+        # commentati in fondo (come nel file stock) non contano (issue 15/17)
         with open(conf, "w") as f:
             f.write("[server]\n"
-                    "enable-ipv4 = yes\n"
-                    "enable-ipv6 = no\n"
+                    "use-ipv4 = yes\n"
+                    "use-ipv6 = no\n"
                     "#host-name=\n"
-                    "#enable-ipv4=yes\n"
-                    "#enable-ipv6=yes\n")
+                    "#use-ipv4=yes\n"
+                    "#use-ipv6=yes\n")
         r, _ = run(state, svcs, conf, "settings")
         check("settings-priority", r["ok"] and r["ipv4"] is True and r["ipv6"] is False, str(r))
+
+        # 8c) la chiave moderna use-ipvN vince sulla legacy enable-ipvN,
+        # in qualsiasi ordine (come fa avahi moderno)
+        with open(conf, "w") as f:
+            f.write("[server]\n"
+                    "enable-ipv4 = no\n"
+                    "enable-ipv6 = yes\n"
+                    "use-ipv4 = yes\n"
+                    "use-ipv6 = no\n")
+        r, _ = run(state, svcs, conf, "settings")
+        check("settings-modern-beats-legacy",
+              r["ok"] and r["ipv4"] is True and r["ipv6"] is False, str(r))
+
+        # 8d) senza chiave moderna: fallback alla legacy
+        with open(conf, "w") as f:
+            f.write("[server]\n"
+                    "enable-ipv4 = no\n"
+                    "enable-ipv6 = yes\n")
+        r, _ = run(state, svcs, conf, "settings")
+        check("settings-legacy", r["ok"] and r["ipv4"] is False and r["ipv6"] is True, str(r))
 
         # 9) restore riscrive file cancellato
         run(state, svcs, conf, "save", json.dumps({"name": "Ssh", "type": "_ssh._tcp", "port": 22}))

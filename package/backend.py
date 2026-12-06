@@ -10,7 +10,7 @@ Comandi:
     list                       elenco servizi + stato avahi
     save       '{"name","type","port","txt":[]}'
     remove     '{"name": "..."}'
-    settings                               legge enable-ipv4/6 da avahi-daemon.conf
+    settings                               legge use-ipv4/6 da avahi-daemon.conf
     set-settings '{"ipv4": bool, "ipv6": bool}'
     restore                    riscrive i .service dallo stato (idempotente)
     update-check               confronta VERSION con l'ultimo release GitHub
@@ -51,9 +51,14 @@ UPDATE_REPO = ""
 
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,63}$")
 TYPE_RE = re.compile(r"^_[a-z0-9-]+\._(tcp|udp)$")
+# avahi moderno (main.c) legge SOLO use-ipvN; enable-ipvN e' il nome legacy
+# (< 0.7), ignorato dai daemon attuali. Se la chiave moderna c'e', vince
+# sempre su quella legacy, come fa avahi. (issue 17)
 CONF_KEY_RE = {
-    "ipv4": re.compile(r"^\s*#?\s*enable-ipv4\s*=\s*(\S+)\s*$"),
-    "ipv6": re.compile(r"^\s*#?\s*enable-ipv6\s*=\s*(\S+)\s*$"),
+    "ipv4": {"use": re.compile(r"^\s*use-ipv4\s*=\s*(\S+)\s*$"),
+             "enable": re.compile(r"^\s*enable-ipv4\s*=\s*(\S+)\s*$")},
+    "ipv6": {"use": re.compile(r"^\s*use-ipv6\s*=\s*(\S+)\s*$"),
+             "enable": re.compile(r"^\s*enable-ipv6\s*=\s*(\S+)\s*$")},
 }
 
 # ===== Util base =====
@@ -223,26 +228,22 @@ def ensure_avahi(status, restart=False):
 
 
 def parse_conf_bool(text, which):
-    # Valore corrente: riga attiva > riga commentata > default (yes).
-    # Le righe attive vincono SEMPRE su quelle commentate, a prescindere dalla
-    # posizione: il conf originale lascia gli esempi #enable-ipvN=yes in fondo
-    # alla sezione e non devono bastare a sovrascrivere una riga attiva scritta
-    # dall'utente sopra (issue 15).
-    active = None
-    commented = None
+    # Stessa semantica di avahi-daemon: scansione top-down, l'ULTIMA riga attiva
+    # vince, i commenti sono ignorati, default = yes (issue 15/17).
+    last_use = None
+    last_enable = None
     for line in text.splitlines():
-        m = CONF_KEY_RE[which].match(line)
-        if not m:
+        m = CONF_KEY_RE[which]["use"].match(line)
+        if m:
+            last_use = m.group(1).lower() != "no"
             continue
-        val = m.group(1).lower() != "no"
-        if line.lstrip().startswith("#"):
-            commented = val
-        else:
-            active = val
-    if active is not None:
-        return active
-    if commented is not None:
-        return commented
+        m = CONF_KEY_RE[which]["enable"].match(line)
+        if m:
+            last_enable = m.group(1).lower() != "no"
+    if last_use is not None:
+        return last_use
+    if last_enable is not None:
+        return last_enable
     return True
 
 
@@ -258,27 +259,24 @@ def get_settings():
 
 
 def set_conf_bool(text, which, value):
-    # Sostituisce la riga enable-ipvN (commentata o no) oppure la appende in [server].
+    # Sostituisce la prima riga ATTIVA esistente (chiave moderna prima di
+    # legacy; la chiave gia' nel file e' preservata) oppure appende
+    # use-ipvN (chiave moderna) in [server]. Non tocca i commenti (issue 17).
+    val = "yes" if value else "no"
     lines = text.splitlines()
-    new_line = f"enable-{which} = {'yes' if value else 'no'}"
-    out_lines = []
-    found = False
-    for line in lines:
-        m = CONF_KEY_RE[which].match(line)
-        if m and not found:
-            out_lines.append(new_line)
-            found = True
-        else:
-            out_lines.append(line)
-    if found:
-        return "\n".join(out_lines) + "\n"
-    # Nessuna riga: appendi dentro (o crea) la sezione [server].
-    for i, line in enumerate(out_lines):
+    for name in ("use", "enable"):
+        for i, line in enumerate(lines):
+            if CONF_KEY_RE[which][name].match(line):
+                lines[i] = f"{name}-{which} = {val}"
+                return "\n".join(lines) + "\n"
+    # Nessuna riga attiva: appendi dentro (o crea) la sezione [server].
+    new_line = f"use-{which} = {val}"
+    for i, line in enumerate(lines):
         if line.strip() == "[server]":
-            out_lines.insert(i + 1, new_line)
-            return "\n".join(out_lines) + "\n"
-    out_lines += ["", "[server]", new_line]
-    return "\n".join(out_lines) + "\n"
+            lines.insert(i + 1, new_line)
+            return "\n".join(lines) + "\n"
+    lines += ["", "[server]", new_line]
+    return "\n".join(lines) + "\n"
 
 
 # ===== Comandi =====
