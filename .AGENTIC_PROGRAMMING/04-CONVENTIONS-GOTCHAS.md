@@ -25,7 +25,11 @@
   Ripristino manuale di un conf guasto: `sed -i -E 's/^(use-ipv[46])[ \t]+=/\1=/'
   /etc/avahi/avahi-daemon.conf` (+ cancellare le righe `enable-ipvN`), poi
   `systemctl reset-failed avahi-daemon && systemctl start avahi-daemon`.
-- I servizi avahi richiedono unicità di (type, name): il backend la forza.
+- Unicità: il backend forza **name come chiave unica** (un nome = una entry,
+  che può avere IP e/o type; issue 20) — prima era (type, name).
+- /etc/avahi/hosts: si gestiscono SOLO le righe di nostra proprietà, per
+  MATCH ESATTO (`"<ip> <name>.local"` come in state); le altre righe del
+  file (manuali, altri pacchetti) non si toccano mai (issue 20).
 - cockpit.spawn superuser: la prima operazione mostra la dialog polkit;
   se l'utente non può fare root, la promise rejecta con access-denied
   → mostrare messaggio chiaro.

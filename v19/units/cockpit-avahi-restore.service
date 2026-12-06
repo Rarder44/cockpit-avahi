@@ -1,0 +1,14 @@
+[Unit]
+Description=Re-apply cockpit-avahi mDNS services
+# Dopo che avahi e' partito (cosi' il reload post-rewrite funziona al boot).
+# Senza Wants: se avahi non e' abilitato non lo tiriamo su di nostra volonta';
+# e' il backend (ensure_avahi) ad avviarne il daemon quando serve.
+After=avahi-daemon.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/share/cockpit/cockpit-avahi/restore.sh
+
+[Install]
+WantedBy=multi-user.target

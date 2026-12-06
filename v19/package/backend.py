@@ -1,0 +1,587 @@
+#!/usr/bin/env python3
+"""cockpit-avahi backend: CLI JSON per gestire avahi (mDNS).
+
+Chiamato dalla UI cockpit (cockpit.spawn, superuser) e da restore.sh.
+Una invocazione = un'operazione. Output: UNA riga JSON su stdout.
+L'exit code e' sempre 0 (anche in errore): lo stato e' nel JSON
+{"ok": true, ...} / {"ok": false, "error": "..."}.
+
+Comandi:
+    list                       elenco servizi + stato avahi
+    save       '{"name","type","port","txt":[]}'
+    remove     '{"name": "..."}'
+    settings                               legge use-ipv4/6 da avahi-daemon.conf
+    set-settings '{"ipv4": bool, "ipv6": bool}'
+    restore                    riscrive i .service dallo stato (idempotente)
+    update-check               confronta VERSION con l'ultimo release GitHub
+    update                     scarica e esegue l'install.sh dell'ultimo release
+
+Override env (usati solo dai test in sandbox):
+    AVAHI_COCKPIT_STATE         path stato json
+    AVAHI_COCKPIT_SERVICES_DIR  dir dei .service
+    AVAHI_COCKPIT_CONF          path avahi-daemon.conf
+    AVAHI_COCKPIT_NO_SYSTEMCTL  =1: non chiamare systemctl (test)
+    AVAHI_COCKPIT_VERSION       versione installata (default: costante VERSION)
+    AVAHI_COCKPIT_UPDATE_REPO   owner/repo (default: costante UPDATE_REPO)
+    AVAHI_COCKPIT_UPDATE_API    url API release (default: api.github.com)
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.request
+from xml.sax.saxutils import escape
+
+# ===== Costanti =====
+
+STATE_FILE = os.environ.get("AVAHI_COCKPIT_STATE", "/etc/avahi/cockpit-avahi.json")
+SERVICES_DIR = os.environ.get("AVAHI_COCKPIT_SERVICES_DIR", "/etc/avahi/services")
+CONF_FILE = os.environ.get("AVAHI_COCKPIT_CONF", "/etc/avahi/avahi-daemon.conf")
+NO_SYSTEMCTL = os.environ.get("AVAHI_COCKPIT_NO_SYSTEMCTL") == "1"
+
+FILE_PREFIX = "cockpit-avahi-"          # solo i file con questo prefix sono nostri
+UNIT = "avahi-daemon"
+
+# VERSION/UPDATE_REPO vengono iniettate da tools/generate_install.sh (-V/-R)
+# al momento della generazione di dist/install.sh. In dev restano i default.
+VERSION = "19"
+UPDATE_REPO = "Rarder44/cockpit-avahi"
+
+NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,63}$")
+TYPE_RE = re.compile(r"^_[a-z0-9-]+\._(tcp|udp)$")
+# Sintassi [server] di avahi-daemon.conf — ESATTA, da fonti avahi (issue 17/19):
+# ini-file-parser.c: trim SOLO " \t" a sinistra della riga; chiave = testo fino
+# al primo '=' SENZA trim -> "use-ipv6 " (con spazio) NON e' una chiave valida e
+# fa CRASHARE avahi ("Invalid configuration key", exit 255). main.c: chiave
+# sconosciuta in [server] = FATAL (non e' ignorata); is_yes(valore) = primo
+# carattere in y/Y/1/t/T. enable-ipvN e' legacy (< 0.7) ed e' pure FATAL sui
+# daemon moderni; la leggiamo comunque per mostrare l'intento del file.
+CONF_KEY_LOOSE = {   # writer: deve trovare ANCHE le righe rotte (con spazi)
+    "ipv4": re.compile(r"^[ \t]*(?:use|enable)-ipv4[ \t]*="),
+    "ipv6": re.compile(r"^[ \t]*(?:use|enable)-ipv6[ \t]*="),
+}
+
+
+def _avahi_bool(line, key):
+    # Stessa semantica di avahi: lstrip " \t", poi la riga deve iniziare con
+    # "key=" (zero spazi tra chiave e '='), valore = primo carattere y/1/t.
+    # Ritorna None se la riga non e' un assegnamento di 'key'.
+    s = line.lstrip(" \t")
+    if not s.startswith(key + "="):
+        return None
+    val = s[len(key) + 1:]
+    return val[:1].lower() in ("y", "1", "t")
+
+# ===== Util base =====
+
+
+def ok(**kw):
+    result = {"ok": True}
+    result.update(kw)
+    return result
+
+
+def err(message, **kw):
+    result = {"ok": False, "error": message}
+    result.update(kw)
+    return result
+
+
+def out(result):
+    # Una riga JSON, sempre exit 0: l'errore e' nei dati, non nell'exit code.
+    print(json.dumps(result))
+
+
+def run_systemctl(args):
+    # Ritorna (exit_code, output). In sandbox: (1, "systemctl disabilitato").
+    if NO_SYSTEMCTL:
+        return 1, "systemctl disabilitato (test)"
+    try:
+        p = subprocess.run(["systemctl"] + args, capture_output=True, text=True, timeout=60)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+
+
+# ===== Stato json =====
+
+
+def load_state():
+    # Stato assente/rotto = elenco vuoto (sentinella).
+    try:
+        with open(STATE_FILE) as f:
+            data = json.load(f)
+        services = data.get("services")
+        if isinstance(services, list):
+            return {"services": services}
+    except (OSError, ValueError):
+        pass
+    return {"services": []}
+
+
+def save_state(state):
+    os.makedirs(os.path.dirname(STATE_FILE) or ".", exist_ok=True)
+    with open(STATE_FILE, "w") as f:
+        json.dump(state, f, indent=2)
+        f.write("\n")
+
+
+# ===== File .service =====
+
+
+def slug(name):
+    s = re.sub(r"[^a-zA-Z0-9_-]", "-", name).strip("-") or "service"
+    return FILE_PREFIX + s + ".service"
+
+
+def service_xml(name, service_type, port, txt):
+    lines = [
+        '<?xml version="1.0" standalone=\'yes\'?>',
+        '<!DOCTYPE service-group SYSTEM "avahi-service.dtd">',
+        '<service-group>',
+        f'  <name>{escape(name)}</name>',
+        '  <service>',
+        f'    <type>{service_type}</type>',
+        f'    <port>{port}</port>',
+    ]
+    for t in txt:
+        lines.append(f"    <txt-record>{escape(t)}</txt-record>")
+    lines += ["  </service>", "</service-group>", ""]
+    return "\n".join(lines)
+
+
+def file_path(name):
+    return os.path.join(SERVICES_DIR, slug(name))
+
+
+def write_service(name, service_type, port, txt):
+    # Write atomico: file temporaneo nella stessa dir, poi rename.
+    path = file_path(name)
+    os.makedirs(SERVICES_DIR, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(service_xml(name, service_type, port, txt))
+    os.replace(tmp, path)
+    return path
+
+
+def remove_service(name):
+    # Rimuovi solo file con il nostro prefix: mai toccare .service altrui.
+    path = file_path(name)
+    if path.startswith(SERVICES_DIR + os.sep) and os.path.basename(path).startswith(FILE_PREFIX):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+    return path
+
+
+# ===== Validazione =====
+
+
+def validate(name, service_type, port, txt):
+    if not isinstance(name, str) or not NAME_RE.match(name):
+        return err("Invalid name: use 1-63 alphanumeric characters, dot, dash or underscore.")
+    if not isinstance(service_type, str) or not TYPE_RE.match(service_type):
+        return err("Invalid type: format _name._tcp or _name._udp (e.g. _http._tcp).")
+    if isinstance(port, bool) or not isinstance(port, int):
+        try:
+            port = int(port)
+        except (TypeError, ValueError):
+            return err("Invalid port.")
+    if port < 1 or port > 65535:
+        return err("Port out of range (1-65535).")
+    if txt is None:
+        txt = []
+    if not isinstance(txt, list):
+        return err("TXT records: expected a list.")
+    for t in txt:
+        if not isinstance(t, str) or not t.strip():
+            return err("Each TXT record must be a non-empty string.")
+        if "\n" in t or len(t) > 255:
+            return err("TXT record too long or contains a newline.")
+    return {"ok": True, "name": name, "type": service_type, "port": port, "txt": txt}
+
+
+# ===== Avahi (systemctl) =====
+
+
+def avahi_status():
+    # Ritorna {"running": bool, "enabled": bool} — dati grezzi, senza errori.
+    if NO_SYSTEMCTL:
+        return {"running": False, "enabled": False}
+    c, _ = run_systemctl(["is-active", UNIT])
+    c2, _ = run_systemctl(["is-enabled", UNIT])
+    return {"running": (c == 0), "enabled": (c2 == 0)}
+
+
+def ensure_avahi(status, restart=False):
+    # Best-effort: porta avahi allo stato giusto dopo modifiche. Ritorna una nota.
+    if NO_SYSTEMCTL:
+        return None
+    verb = "restart" if (restart and status["running"]) else ("start" if not status["running"] else "reload")
+    if verb == "restart":
+        # I file .service sono watchati via inotify (hot reload), ma i settings
+        # (ipv4/ipv6) richiedono un vero restart.
+        c, o = run_systemctl(["restart", UNIT])
+    elif verb == "start":
+        c, o = run_systemctl(["start", UNIT])
+    else:
+        c, o = run_systemctl(["reload", UNIT])
+        if c != 0:
+            c, o = run_systemctl(["restart", UNIT])
+    if c != 0:
+        return f"avahi: {verb} failed: {o}"
+    return None
+
+
+# ===== Settings (avahi-daemon.conf) =====
+
+
+def parse_conf_bool(text, which):
+    # Stessa semantica di avahi-daemon: scansione top-down, l'ULTIMA riga attiva
+    # vince, i commenti sono ignorati, default = yes (issue 15/17/19).
+    last_use = None
+    last_enable = None
+    for line in text.splitlines():
+        v = _avahi_bool(line, f"use-{which}")
+        if v is not None:
+            last_use = v
+            continue
+        v = _avahi_bool(line, f"enable-{which}")
+        if v is not None:
+            last_enable = v
+    if last_use is not None:
+        return last_use
+    if last_enable is not None:
+        return last_enable
+    return True
+
+
+def get_settings():
+    try:
+        with open(CONF_FILE) as f:
+            text = f.read()
+    except OSError:
+        return {"ipv4": True, "ipv6": True, "file_missing": True}
+    return {"ipv4": parse_conf_bool(text, "ipv4"),
+            "ipv6": parse_conf_bool(text, "ipv6"),
+            "file_missing": False}
+
+
+def set_conf_bool(text, which, value):
+    # Normalizza alla forma "use-ipvN=val" (SENZA spazi: con gli spazi avahi
+    # va in crash — issue 19). Sostituisce la prima riga trovata (moderna o
+    # legacy, con o senza spazi), ripulisce le altre righe duplicate rotte e,
+    # se nessuna, appende in [server]. Non tocca i commenti (issue 17).
+    val = f"use-{which}={'yes' if value else 'no'}"
+    lines = text.splitlines()
+    rx = CONF_KEY_LOOSE[which]
+    replaced = False
+    for i, line in enumerate(lines):
+        if not rx.match(line):
+            continue
+        key = line.partition("=")[0]
+        if not replaced:
+            lines[i] = val
+            replaced = True
+        elif key != key.rstrip(" \t"):
+            # riga duplicata ROTTA (spazio prima di '='): ripulita, altrimenti
+            # avahi muore; le duplicate valide restano (avahi: ultima vince).
+            lines[i] = f"use-{which}={line.partition('=')[2].strip()}"
+    if not replaced:
+        # Nessuna riga attiva: appendi dentro (o crea) la sezione [server].
+        for i, line in enumerate(lines):
+            if line.strip() == "[server]":
+                lines.insert(i + 1, val)
+                return "\n".join(lines) + "\n"
+        lines += ["", "[server]", val]
+    return "\n".join(lines) + "\n"
+
+
+# ===== Comandi =====
+
+
+def cmd_list():
+    state = load_state()
+    services = [{"name": s.get("name"), "type": s.get("type"), "port": s.get("port"),
+                 "txt": s.get("txt") or [], "file": s.get("file") or slug(s.get("name", ""))}
+                for s in state["services"] if isinstance(s, dict) and s.get("name")]
+    return ok(services=services, avahi=avahi_status())
+
+
+def cmd_save(args):
+    v = validate(args.get("name"), args.get("type"), args.get("port"), args.get("txt"))
+    if not v["ok"]:
+        return err(v["error"])
+    state = load_state()
+    for s in state["services"]:
+        if s.get("type") == v["type"] and s.get("name") == v["name"]:
+            return err("A service with the same name and type already exists.")
+    path = write_service(v["name"], v["type"], v["port"], v["txt"])
+    state["services"].append({"name": v["name"], "type": v["type"],
+                              "port": v["port"], "txt": v["txt"], "file": path})
+    save_state(state)
+    note = ensure_avahi(avahi_status())
+    return ok(message=f"Service {v['name']} saved.", note=note, avahi=avahi_status())
+
+
+def cmd_remove(args):
+    name = args.get("name")
+    if not isinstance(name, str):
+        return err("Missing 'name'.")
+    state = load_state()
+    for i, s in enumerate(state["services"]):
+        if s.get("name") == name:
+            remove_service(name)
+            state["services"].pop(i)
+            save_state(state)
+            note = ensure_avahi(avahi_status())
+            return ok(message=f"Service {name} removed.", note=note, avahi=avahi_status())
+    return err("Service not found.", name=name)
+
+
+def cmd_settings():
+    return ok(**get_settings())
+
+
+def cmd_set_settings(args):
+    # Imposta SOLO le chiavi passate (l'altra chiave resta com'era).
+    for key in ("ipv4", "ipv6"):
+        if key in args and not isinstance(args[key], bool):
+            return err(f"{key} must be true/false.")
+    try:
+        with open(CONF_FILE) as f:
+            text = f.read()
+        os.makedirs(os.path.dirname(CONF_FILE) or ".", exist_ok=True)
+    except OSError:
+        text = ""
+        os.makedirs(os.path.dirname(CONF_FILE) or ".", exist_ok=True)
+    if "ipv4" in args:
+        text = set_conf_bool(text, "ipv4", args["ipv4"])
+    if "ipv6" in args:
+        text = set_conf_bool(text, "ipv6", args["ipv6"])
+    with open(CONF_FILE, "w") as f:
+        f.write(text)
+    # ipv4/ipv6 cambiano il binding: serve un vero restart se il daemon gira.
+    note = ensure_avahi(avahi_status(), restart=True)
+    return ok(message="Settings saved.", note=note, **get_settings(), avahi=avahi_status())
+
+
+def rewrite_all_services(state):
+    # Riscrive tutti i .service dallo stato (idempotente). Ritorna il conteggio.
+    restored = 0
+    for s in state["services"]:
+        name, t = s.get("name"), s.get("type")
+        if not name or not t or "port" not in s:
+            continue
+        path = write_service(name, t, s["port"], s.get("txt") or [])
+        s["file"] = path
+        restored += 1
+    return restored
+
+
+def cmd_restore():
+    # Install/boot/manuale: idempotente, mai "in errore". Fa anche ensure_avahi.
+    state = load_state()
+    restored = rewrite_all_services(state)
+    save_state(state)
+    note = ensure_avahi(avahi_status())
+    return ok(message=f"{restored} service(s) restored.", note=note, avahi=avahi_status())
+
+
+def cmd_restore_files():
+    # ExecStartPost di avahi-daemon STESSO (issue 18): riscrive SOLO i file.
+    # Mai ensure_avahi/systemctl: siamo dentro l'avvio del servizio che
+    # systemd sta facendo partire — ri-entrare lo fa fallire/ciclarlo.
+    state = load_state()
+    restored = rewrite_all_services(state)
+    save_state(state)
+    return ok(message=f"{restored} service(s) restored.")
+
+
+# ===== Aggiornamenti =====
+
+
+def installed_version():
+    return os.environ.get("AVAHI_COCKPIT_VERSION", VERSION)
+
+
+def update_repo():
+    return os.environ.get("AVAHI_COCKPIT_UPDATE_REPO", UPDATE_REPO)
+
+
+def update_api_url():
+    return os.environ.get(
+        "AVAHI_COCKPIT_UPDATE_API",
+        "https://api.github.com/repos/%s/releases/latest" % update_repo())
+
+
+def cache_dir():
+    # Install.sh in cache: scaricato dal check, usato dall'update. Overridable per i test.
+    return os.environ.get("AVAHI_COCKPIT_UPDATE_CACHE") or \
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "updates")
+
+
+def cache_path():
+    return os.path.join(cache_dir(), "install-latest.sh")
+
+
+def download_to_cache(url):
+    # Scarica install.sh nel cache. Ritorna (path|None, errore).
+    data, e = fetch(url, timeout=120)
+    if e:
+        return None, e
+    try:
+        os.makedirs(cache_dir(), exist_ok=True)
+        with open(cache_path(), "wb") as f:
+            f.write(data)
+        os.chmod(cache_path(), 0o755)
+        return cache_path(), None
+    except OSError as ex:
+        return None, str(ex)
+
+
+def fetch(url, timeout=30):
+    # Ritorna (data_bytes, None) oppure (None, errore). HTTPS/urllib stdlib.
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return r.read(), None
+    except Exception as e:  # noqa: BLE001 — l'errore e' dati
+        return None, str(e)
+
+
+def latest_release():
+    # Ritorna (json_release, errore). Legge l'API "releases/latest".
+    data, e = fetch(update_api_url())
+    if e:
+        return None, e
+    try:
+        return json.loads(data), None
+    except ValueError as ve:
+        return None, f"Invalid JSON: {ve}"
+
+
+def latest_asset_url(release):
+    # asset install.sh del release: url di download diretto.
+    for a in (release.get("assets") or []):
+        if a.get("name") == "install.sh" and a.get("browser_download_url"):
+            return a["browser_download_url"]
+    return None
+
+
+def as_int(v):
+    try:
+        return int(str(v).strip().lstrip("v"))
+    except (TypeError, ValueError):
+        return None
+
+
+def version_on_disk():
+    # La VERSION del backend che e' su disco (dopo un update puo' essere cambiata).
+    me = os.path.abspath(__file__)
+    try:
+        with open(me) as f:
+            m = re.search(r'^VERSION = "([^"]+)"', f.read(), re.MULTILINE)
+        if m:
+            return m.group(1)
+    except OSError:
+        pass
+    return installed_version()
+
+
+def cmd_update_check():
+    if not update_repo():
+        return ok(update_available=False, configured=False, installed=installed_version(),
+                  error="update repo not configured")
+    release, e = latest_release()
+    if e:
+        # Errore di rete: non un fallimento, la pagina semplicemente non mostra il banner.
+        return ok(update_available=False, configured=True, installed=installed_version(), error=e)
+    latest = as_int(release.get("tag_name"))
+    cur = as_int(installed_version())
+    # Installata "dev" (o non numerica) ⇒ se esiste un release, c'e' l'aggiornamento.
+    available = True if cur is None else (latest is not None and latest > cur)
+    resp = dict(update_available=available, configured=True,
+                installed=installed_version(), latest=latest,
+                download_url=latest_asset_url(release) if release else None,
+                cached=False)
+    if available and resp["download_url"]:
+        # Pre-scarico nel cache: al click su Install non serve piu' la rete.
+        path, e2 = download_to_cache(resp["download_url"])
+        resp["cached"] = path is not None
+        if e2:
+            resp["cache_error"] = e2
+    return ok(**resp)
+
+
+def cmd_update(args):
+    if not update_repo():
+        return err("Updates not configured (GitHub owner/repo missing).")
+    release, e = latest_release()
+    if e and not os.path.exists(cache_path()):
+        return err(f"Failed to read release: {e}")
+    # Preferisce la copia in cache (già scaricata dal check); se non c'e', la scarica ora.
+    if not os.path.exists(cache_path()):
+        url = latest_asset_url(release) if release else None
+        if not url:
+            return err("install.sh asset not found in the release.")
+        path, e2 = download_to_cache(url)
+        if e2:
+            return err(f"install.sh download failed: {e2}")
+    try:
+        p = subprocess.run(["bash", cache_path()], capture_output=True, text=True, timeout=300)
+        tail = (p.stdout + p.stderr).strip().splitlines()
+        tail = " | ".join(tail[-3:])
+        if p.returncode != 0:
+            return err(f"Installer failed (rc={p.returncode}): {tail}")
+        return ok(message=f"Updated to {release.get('tag_name') if release else 'latest'}. {tail}",
+                  version=version_on_disk())
+    except (OSError, subprocess.SubprocessError) as ex:
+        return err(f"Installer execution failed: {ex}")
+
+
+# ===== Main =====
+
+COMMANDS = {
+    "list": cmd_list,
+    "save": cmd_save,
+    "remove": cmd_remove,
+    "settings": cmd_settings,
+    "set-settings": cmd_set_settings,
+    "restore": cmd_restore,
+    "restore-files": cmd_restore_files,
+    "update-check": cmd_update_check,
+    "update": cmd_update,
+}
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+        out(err("Usage: backend.py <list|save|remove|settings|set-settings|restore|restore-files|update-check|update> [json]"))
+        return
+    cmd = sys.argv[1]
+    args = {}
+    if len(sys.argv) > 2:
+        try:
+            args = json.loads(sys.argv[2])
+        except ValueError as e:
+            out(err(f"Invalid JSON arguments: {e}"))
+            return
+        if not isinstance(args, dict):
+            out(err("Arguments: expected a JSON object."))
+            return
+    handler = COMMANDS[cmd]
+    try:
+        if cmd in ("list", "settings", "restore", "restore-files", "update-check"):
+            out(handler())
+        else:
+            out(handler(args))
+    except Exception as e:  # noqa: BLE001 — l'errore e' dati, va dentro il JSON
+        out(err(f"{cmd} failed: {e}"))
+
+
+if __name__ == "__main__":
+    main()

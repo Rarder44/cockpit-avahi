@@ -110,20 +110,27 @@ function mdnsPanel() {
 }
 
 function serviceForm() {
+    // Type di default = "-" (non impostato): solo name+IP va in /etc/avahi/hosts,
+    // il .service (port/TXT) esiste solo con un type (avahi non sa fare l'altro).
+    const typeOpts = `<option value="">-</option>` +
+        COMMON_TYPES.map(t => `<option value="${t}">${t}</option>`).join("");
     return `<div class="card form-card">
         <h3>New mDNS service</h3>
         <label>Name
             <input id="f-name" type="text" placeholder="e.g. Webserver" maxlength="63" />
         </label>
+        <label>IP address <span class="muted">(optional — empty: this machine)</span>
+            <input id="f-ip" type="text" placeholder="e.g. 192.168.1.50" />
+        </label>
         <div class="row2">
             <label>Type
                 <select id="f-type">
-                    ${COMMON_TYPES.map(t => `<option value="${t}">${t}</option>`).join("")}
+                    ${typeOpts}
                     <option value="__custom__">custom…</option>
                 </select>
             </label>
             <label>Port
-                <input id="f-port" type="number" min="1" max="65535" placeholder="8080" />
+                <input id="f-port" type="number" min="1" max="65535" placeholder="8080" disabled />
             </label>
         </div>
         <label id="f-type-custom-wrap" class="hidden">
@@ -131,7 +138,7 @@ function serviceForm() {
             <input id="f-type-custom" type="text" placeholder="_name._tcp" />
         </label>
         <label>TXT records <span class="muted">(one per line, key=value)</span>
-            <textarea id="f-txt" rows="3" placeholder="path=/&#10;ext=1"></textarea>
+            <textarea id="f-txt" rows="3" placeholder="path=/&#10;ext=1" disabled></textarea>
         </label>
         <div class="form-actions">
             <button id="f-save" class="btn primary" ${busy ? "disabled" : ""}>Save</button>
@@ -146,13 +153,14 @@ function servicesTable() {
     const rows = services.map(s => `
         <tr>
             <td>${esc(s.name)}</td>
-            <td>${esc(s.type)}</td>
-            <td>${esc(s.port)}</td>
+            <td>${s.ip ? esc(s.ip) : "<i>—</i>"}</td>
+            <td>${s.type ? esc(s.type) : "<i>—</i>"}</td>
+            <td>${s.port != null ? esc(s.port) : "<i>—</i>"}</td>
             <td class="txt">${(s.txt || []).map(esc).join(", ") || "<i>—</i>"}</td>
             <td><button class="btn danger" data-del="${esc(s.name)}">Remove</button></td>
         </tr>`).join("");
     return `<table class="svc-table">
-        <thead><tr><th>Name</th><th>Type</th><th>Port</th><th>TXT</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>IP</th><th>Type</th><th>Port</th><th>TXT</th><th></th></tr></thead>
         <tbody>${rows}</tbody>
     </table>`;
 }
@@ -205,11 +213,14 @@ function attachEvents() {
 
     const fType = document.getElementById("f-type");
     if (fType) {
+        const fCustom = document.getElementById("f-type-custom");
         const toggleCustom = () => {
             const w = document.getElementById("f-type-custom-wrap");
             w.classList.toggle("hidden", fType.value !== "__custom__");
+            syncFormEnabled();
         };
         fType.onchange = toggleCustom;
+        fCustom.oninput = syncFormEnabled;   // type custom digitato → abilita port/TXT
         toggleCustom();
         document.getElementById("f-save").onclick = saveService;
         document.getElementById("f-cancel").onclick = () => { formOpen = false; render(); };
@@ -248,17 +259,32 @@ async function refresh() {
     setBusy(false);
 }
 
+// Type effettivo: "" = dash (non impostato); con custom… = quello digitato.
+function effectiveType() {
+    const sel = document.getElementById("f-type").value;
+    if (sel === "__custom__")
+        return (document.getElementById("f-type-custom").value || "").trim();
+    return sel;
+}
+
+// Port e TXT: sempre visibili, abilitati solo quando il type è impostato.
+function syncFormEnabled() {
+    const hasType = effectiveType().length > 0;
+    document.getElementById("f-port").disabled = !hasType;
+    document.getElementById("f-txt").disabled = !hasType;
+}
+
 function formValue() {
-    const typeSel = document.getElementById("f-type").value;
-    const type = typeSel === "__custom__"
-        ? document.getElementById("f-type-custom").value.trim()
-        : typeSel;
-    const txt = document.getElementById("f-txt").value.split("\n")
-        .map(l => l.trim()).filter(l => l.length > 0);
+    const type = effectiveType() || null;
+    const portRaw = document.getElementById("f-port").value.trim();
+    const txt = type
+        ? document.getElementById("f-txt").value.split("\n").map(l => l.trim()).filter(l => l.length > 0)
+        : [];
     return {
         name: document.getElementById("f-name").value.trim(),
+        ip: document.getElementById("f-ip").value.trim() || null,
         type,
-        port: parseInt(document.getElementById("f-port").value, 10),
+        port: type && portRaw !== "" ? parseInt(portRaw, 10) : null,
         txt,
     };
 }
@@ -266,6 +292,12 @@ function formValue() {
 async function saveService() {
     const args = formValue();
     if (!args.name) { setNotice("err", "Enter a name."); render(); return; }
+    if (!args.ip && !args.type) {
+        setNotice("err", "Specify at least an IP address or a type."); render(); return;
+    }
+    if (args.type && (args.port == null || isNaN(args.port))) {
+        setNotice("err", "Port is required when a type is set."); render(); return;
+    }
     setBusy(true);
     try {
         const r = await api("save", args);

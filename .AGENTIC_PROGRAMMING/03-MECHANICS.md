@@ -10,11 +10,20 @@
 3. `main.js` al close fa `JSON.parse(stdout)` e ri-renderizza.
 
 ## File di avahi
-- Servizi: `/etc/avahi/services/cockpit-avahi-<slug>.service` (solo prefix nostri).
-  Il daemon watcha questa dir con inotify (avahi-daemon/main.c) → modifica di
-  file = hot reload, senza restart.
+- Entry = **nome + (IP e/o type)** — il nome è la chiave UNICA (stesso nome
+  salvato di nuovo = aggiornamento in place; issue 20).
+- `.service` (`/etc/avahi/services/cockpit-avahi-<slug>.service`, solo prefix
+  nostri) esiste **solo se l'entry ha un type** — avahi non sa pubblicare un
+  servizio senza type. Il daemon watcha questa dir con inotify (main.c) →
+  hot reload senza restart.
+- **`/etc/avahi/hosts`** — mappature statiche `name.local → IP` (man
+  avahi.hosts(5), formato riga `IP nome [nome...]`). Righe no­stre = ESATTO
+  `"<ip> <name>.local"` (da state, idempotente: riga cancellata a mano →
+  ri-aggiunta). Le righe/commenti altrui nel file NON si toccano mai. SIGHUP
+  → `reload_config()` → `static_hosts_load()` (main.c): `systemctl reload`
+  ricarica anche i hosts, nessun restart.
 - Stato source-of-truth: `/etc/avahi/cockpit-avahi.json` =
-  `{"services":[{name,type,port,txt,file}]}`.
+  `{"services":[{name, ip|null, type|null, port|null, txt, file|null}]}`.
 - Conf: `/etc/avahi/avahi-daemon.conf` [server] `use-ipv4=`/`use-ipv6=`
   (default implicito: yes). Modifica riga-per-riga, preserva il resto.
   - Chiavi: avahi moderno legge SOLO `use-ipvN` (verificato in

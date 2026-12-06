@@ -8,11 +8,12 @@ L'exit code e' sempre 0 (anche in errore): lo stato e' nel JSON
 
 Comandi:
     list                       elenco servizi + stato avahi
-    save       '{"name","type","port","txt":[]}'
+    save       '{"name","ip","type","port","txt":[]}'
+                   ip e type opzionali (ma almeno uno); type => port obbligatorio
     remove     '{"name": "..."}'
     settings                               legge use-ipv4/6 da avahi-daemon.conf
     set-settings '{"ipv4": bool, "ipv6": bool}'
-    restore                    riscrive i .service dallo stato (idempotente)
+    restore                    riscrive i .service + hosts dallo stato (idempotente)
     update-check               confronta VERSION con l'ultimo release GitHub
     update                     scarica e esegue l'install.sh dell'ultimo release
 
@@ -20,12 +21,14 @@ Override env (usati solo dai test in sandbox):
     AVAHI_COCKPIT_STATE         path stato json
     AVAHI_COCKPIT_SERVICES_DIR  dir dei .service
     AVAHI_COCKPIT_CONF          path avahi-daemon.conf
+    AVAHI_COCKPIT_HOSTS         path /etc/avahi/hosts
     AVAHI_COCKPIT_NO_SYSTEMCTL  =1: non chiamare systemctl (test)
     AVAHI_COCKPIT_VERSION       versione installata (default: costante VERSION)
     AVAHI_COCKPIT_UPDATE_REPO   owner/repo (default: costante UPDATE_REPO)
     AVAHI_COCKPIT_UPDATE_API    url API release (default: api.github.com)
 """
 
+import ipaddress
 import json
 import os
 import re
@@ -39,6 +42,7 @@ from xml.sax.saxutils import escape
 STATE_FILE = os.environ.get("AVAHI_COCKPIT_STATE", "/etc/avahi/cockpit-avahi.json")
 SERVICES_DIR = os.environ.get("AVAHI_COCKPIT_SERVICES_DIR", "/etc/avahi/services")
 CONF_FILE = os.environ.get("AVAHI_COCKPIT_CONF", "/etc/avahi/avahi-daemon.conf")
+HOSTS_FILE = os.environ.get("AVAHI_COCKPIT_HOSTS", "/etc/avahi/hosts")
 NO_SYSTEMCTL = os.environ.get("AVAHI_COCKPIT_NO_SYSTEMCTL") == "1"
 
 FILE_PREFIX = "cockpit-avahi-"          # solo i file con questo prefix sono nostri
@@ -178,19 +182,90 @@ def remove_service(name):
     return path
 
 
+def sync_entry_files(entry):
+    # Allinea il .service all'entry: type presente → scrivi, assente →
+    # rimuovi il file (anche se l'entry ha un IP: .service senza type
+    # non esiste in avahi).
+    if entry.get("type"):
+        entry["file"] = write_service(entry["name"], entry["type"],
+                                      entry["port"], entry.get("txt") or [])
+    else:
+        entry["file"] = None
+        remove_service(entry["name"])
+
+
+# ===== /etc/avahi/hosts (mappature name -> IP) =====
+
+
+def hosts_line(ip, name):
+    # Forma esatta che scriviamo: "IP nome.local" (man avahi.hosts(5)).
+    return f"{ip} {name}.local"
+
+
+def sync_hosts(state, extra_old_lines=None):
+    # Riscrive SOLO le righe nostre (testo esatto, derivato dallo stato)
+    # e non tocca il resto del file (commenti, righe manuali dell'utente).
+    # Idempotente: riga nostra mancante (cancellata a mano) → ri-aggiunta.
+    target = [hosts_line(s["ip"], s["name"]) for s in state["services"]
+              if isinstance(s, dict) and s.get("ip")]
+    target = [t.strip() for t in target]
+    to_remove = set(target)
+    for l in (extra_old_lines or []):
+        if l:
+            to_remove.add(l.strip())
+    try:
+        with open(HOSTS_FILE) as f:
+            existing = f.readlines()
+    except OSError:
+        existing = []
+    kept = [l for l in existing if l.strip() not in to_remove]
+    kept_set = {l.strip() for l in kept}
+    for t in target:
+        if t not in kept_set:
+            kept.append(t + "\n")
+            kept_set.add(t)
+    if kept == existing:
+        return
+    os.makedirs(os.path.dirname(HOSTS_FILE) or ".", exist_ok=True)
+    with open(HOSTS_FILE, "w") as f:
+        f.writelines(kept)
+
+
 # ===== Validazione =====
 
 
-def validate(name, service_type, port, txt):
+def validate_entry(name, ip, service_type, port, txt):
+    # Entry = nome + (ip e/o type). Avahi non sa pubblicare una .service
+    # senza type: senza type l'unica cosa pubblicabile è la riga hosts
+    # name.local -> IP (static-hosts, man avahi.hosts(5)).
     if not isinstance(name, str) or not NAME_RE.match(name):
         return err("Invalid name: use 1-63 alphanumeric characters, dot, dash or underscore.")
+    if ip is not None:
+        if not isinstance(ip, str):
+            return err("IP address must be a string.")
+        ip = ip.strip()
+        if ip:
+            try:
+                ipaddress.ip_address(ip)
+            except ValueError:
+                return err("Invalid IP address: use a valid IPv4 or IPv6 address.")
+        else:
+            ip = None
+    if service_type is not None and isinstance(service_type, str) and not service_type.strip():
+        service_type = None
+    if service_type is None:
+        # Senza type niente port/txt (non avrebbe senso) e serve un IP.
+        if port not in (None, "") or (txt or []):
+            return err("Port and TXT records need a type.")
+        if ip is None:
+            return err("Specify at least an IP address or a type.")
+        return {"ok": True, "name": name, "ip": ip, "type": None, "port": None, "txt": []}
     if not isinstance(service_type, str) or not TYPE_RE.match(service_type):
         return err("Invalid type: format _name._tcp or _name._udp (e.g. _http._tcp).")
-    if isinstance(port, bool) or not isinstance(port, int):
-        try:
-            port = int(port)
-        except (TypeError, ValueError):
-            return err("Invalid port.")
+    try:
+        port = int(port)
+    except (TypeError, ValueError):
+        return err("Port is required when a type is set.")
     if port < 1 or port > 65535:
         return err("Port out of range (1-65535).")
     if txt is None:
@@ -202,7 +277,7 @@ def validate(name, service_type, port, txt):
             return err("Each TXT record must be a non-empty string.")
         if "\n" in t or len(t) > 255:
             return err("TXT record too long or contains a newline.")
-    return {"ok": True, "name": name, "type": service_type, "port": port, "txt": txt}
+    return {"ok": True, "name": name, "ip": ip, "type": service_type, "port": port, "txt": txt}
 
 
 # ===== Avahi (systemctl) =====
@@ -306,23 +381,33 @@ def set_conf_bool(text, which, value):
 
 def cmd_list():
     state = load_state()
-    services = [{"name": s.get("name"), "type": s.get("type"), "port": s.get("port"),
-                 "txt": s.get("txt") or [], "file": s.get("file") or slug(s.get("name", ""))}
+    services = [{"name": s.get("name"), "ip": s.get("ip"), "type": s.get("type"),
+                 "port": s.get("port"), "txt": s.get("txt") or [],
+                 "file": s.get("file") or slug(s.get("name", ""))}
                 for s in state["services"] if isinstance(s, dict) and s.get("name")]
     return ok(services=services, avahi=avahi_status())
 
 
 def cmd_save(args):
-    v = validate(args.get("name"), args.get("type"), args.get("port"), args.get("txt"))
+    v = validate_entry(args.get("name"), args.get("ip"), args.get("type"),
+                       args.get("port"), args.get("txt"))
     if not v["ok"]:
         return err(v["error"])
     state = load_state()
-    for s in state["services"]:
-        if s.get("type") == v["type"] and s.get("name") == v["name"]:
-            return err("A service with the same name and type already exists.")
-    path = write_service(v["name"], v["type"], v["port"], v["txt"])
-    state["services"].append({"name": v["name"], "type": v["type"],
-                              "port": v["port"], "txt": v["txt"], "file": path})
+    # name = chiave unica: stesso nome = aggiornamento in place.
+    old = next((s for s in state["services"] if s.get("name") == v["name"]), None)
+    old_line = hosts_line(old["ip"], old["name"]) if old and old.get("ip") else None
+    entry = old if old is not None else None
+    if entry is None:
+        entry = {"name": v["name"], "ip": v["ip"], "type": v["type"],
+                 "port": v["port"], "txt": v["txt"], "file": None}
+        state["services"].append(entry)
+    else:
+        entry.update(ip=v["ip"], type=v["type"], port=v["port"], txt=v["txt"])
+    sync_entry_files(entry)
+    new_line = hosts_line(v["ip"], v["name"]) if v["ip"] else None
+    sync_hosts(state, extra_old_lines=[l for l in (old_line, new_line) if l]
+              if old_line else None)
     save_state(state)
     note = ensure_avahi(avahi_status())
     return ok(message=f"Service {v['name']} saved.", note=note, avahi=avahi_status())
@@ -335,9 +420,12 @@ def cmd_remove(args):
     state = load_state()
     for i, s in enumerate(state["services"]):
         if s.get("name") == name:
-            remove_service(name)
+            if s.get("type"):
+                remove_service(name)
+            old_line = hosts_line(s["ip"], s["name"]) if s.get("ip") else None
             state["services"].pop(i)
             save_state(state)
+            sync_hosts(state, extra_old_lines=[old_line] if old_line else None)
             note = ensure_avahi(avahi_status())
             return ok(message=f"Service {name} removed.", note=note, avahi=avahi_status())
     return err("Service not found.", name=name)
@@ -371,15 +459,20 @@ def cmd_set_settings(args):
 
 
 def rewrite_all_services(state):
-    # Riscrive tutti i .service dallo stato (idempotente). Ritorna il conteggio.
+    # Riscrive tutti i .service + sync hosts dallo stato (idempotente).
+    # Ritorna il conteggio dei .service.
     restored = 0
     for s in state["services"]:
         name, t = s.get("name"), s.get("type")
-        if not name or not t or "port" not in s:
+        if not name:
             continue
-        path = write_service(name, t, s["port"], s.get("txt") or [])
-        s["file"] = path
-        restored += 1
+        if t and "port" in s:
+            path = write_service(name, t, s["port"], s.get("txt") or [])
+            s["file"] = path
+            restored += 1
+        else:
+            s["file"] = None
+    sync_hosts(state)
     return restored
 
 

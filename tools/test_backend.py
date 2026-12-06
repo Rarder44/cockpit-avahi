@@ -14,6 +14,7 @@ import tempfile
 BACKEND = os.path.join(os.path.dirname(__file__), "..", "package", "backend.py")
 
 FAILS = []
+HOSTS = None  # percorso /etc/avahi/hosts in sandbox (lo imposta main())
 
 
 def run(state, services_dir, conf, *extra, env_extra=None):
@@ -22,6 +23,8 @@ def run(state, services_dir, conf, *extra, env_extra=None):
                AVAHI_COCKPIT_SERVICES_DIR=services_dir,
                AVAHI_COCKPIT_CONF=conf,
                AVAHI_COCKPIT_NO_SYSTEMCTL="1")
+    if HOSTS:
+        env["AVAHI_COCKPIT_HOSTS"] = HOSTS
     if env_extra:
         env.update(env_extra)
     p = subprocess.run([sys.executable, BACKEND] + list(extra),
@@ -40,10 +43,12 @@ def check(name, cond, detail=""):
 
 
 def main():
+    global HOSTS
     with tempfile.TemporaryDirectory() as d:
         state = os.path.join(d, "state.json")
         svcs = os.path.join(d, "services")
         conf = os.path.join(d, "avahi-daemon.conf")
+        HOSTS = os.path.join(d, "hosts")
         open(conf, "w").write("[server]\n# un po' di roba\nhost-name = test\n")
 
         # 1) list iniziale: vuoto
@@ -62,10 +67,14 @@ def main():
         r, _ = run(state, svcs, conf, "list")
         check("save-list", r["ok"] and len(r["services"]) == 1 and r["services"][0]["name"] == "Web")
 
-        # 3) duplicate (type,name) rifiutato
+        # 3) stesso nome salvato di nuovo = aggiornamento in place
         r, _ = run(state, svcs, conf, "save", json.dumps(
             {"name": "Web", "type": "_http._tcp", "port": 1}))
-        check("save-dup-rejected", not r["ok"] and "already exists" in r.get("error", ""))
+        check("save-update-ok", r["ok"], str(r))
+        r, _ = run(state, svcs, conf, "list")
+        webs = [s for s in r["services"] if s["name"] == "Web"]
+        check("save-update-one-entry", len(webs) == 1 and webs[0]["port"] == 1, str(r))
+        check("save-update-file", "<port>1</port>" in open(fname).read())
 
         # 4) type invalido rifiutato
         r, _ = run(state, svcs, conf, "save", json.dumps(
@@ -82,6 +91,62 @@ def main():
         check("remove-file", not os.path.exists(fname))
         r, _ = run(state, svcs, conf, "list")
         check("remove-list", r["ok"] and r["services"] == [])
+
+        # 6b) save con SOLO ip (nessun type): riga in /etc/avahi/hosts, nessun .service
+        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "printer", "ip": "192.168.1.50"}))
+        check("iponly-ok", r["ok"], str(r))
+        check("iponly-no-service",
+              not os.path.exists(os.path.join(svcs, "cockpit-avahi-printer.service")))
+        check("iponly-hosts-line", "192.168.1.50 printer.local" in open(HOSTS).read(),
+              open(HOSTS).read() if os.path.exists(HOSTS) else "no hosts file")
+        r, _ = run(state, svcs, conf, "list")
+        s0 = [s for s in r["services"] if s["name"] == "printer"][0]
+        check("iponly-list", s0["ip"] == "192.168.1.50" and s0["type"] is None, str(r))
+
+        # 6c) save con SOLO type (nessun ip): .service, hosts non creato/intatto
+        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "Web2", "type": "_http._tcp", "port": 80}))
+        check("typeonly-ok", r["ok"], str(r))
+        check("typeonly-service", os.path.exists(os.path.join(svcs, "cockpit-avahi-Web2.service")))
+        check("typeonly-hosts-untouched",
+              open(HOSTS).read() == "192.168.1.50 printer.local\n", open(HOSTS).read())
+
+        # 6d) stesso nome con ip E type: entrambe le cose (aggiornamento in place)
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "printer", "ip": "192.168.1.50", "type": "_ipp._tcp", "port": 631}))
+        check("both-ok", r["ok"], str(r))
+        check("both-service", os.path.exists(os.path.join(svcs, "cockpit-avahi-printer.service")))
+        check("both-hosts", "192.168.1.50 printer.local" in open(HOSTS).read(), open(HOSTS).read())
+
+        # 6e) aggiornamento: cambio ip → vecchia riga via, nuova presente
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "printer", "ip": "10.0.0.9", "type": "_ipp._tcp", "port": 631}))
+        htext = open(HOSTS).read()
+        check("ipupdate-old-gone", "192.168.1.50" not in htext, htext)
+        check("ipupdate-new", "10.0.0.9 printer.local" in htext, htext)
+
+        # 6f) righe altrui in /etc/avahi/hosts non si toccano; remove pulisce la riga
+        with open(HOSTS, "a") as f:
+            f.write("192.168.1.99 other.local\n")
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "printer"}))
+        htext = open(HOSTS).read()
+        check("hosts-foreign-kept", "192.168.1.99 other.local" in htext, htext)
+        check("hosts-line-removed", "printer.local" not in htext, htext)
+        check("remove-service-gone", not os.path.exists(os.path.join(svcs, "cockpit-avahi-printer.service")))
+
+        # 6g) validazione: ip male / name solo / type senza port / port+txt senza type
+        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "A", "ip": "999.1.1.1"}))
+        check("save-badip", not r["ok"], str(r))
+        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "A"}))
+        check("save-nameonly", not r["ok"], str(r))
+        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "A", "type": "_http._tcp"}))
+        check("save-type-no-port", not r["ok"], str(r))
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "A", "ip": "1.2.3.4", "port": 80, "txt": ["x=y"]}))
+        check("save-port-no-type", not r["ok"], str(r))
+        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "B", "ip": "::1"}))
+        check("save-ipv6-ok", r["ok"], str(r))
+        run(state, svcs, conf, "remove", json.dumps({"name": "B"}))
+        run(state, svcs, conf, "remove", json.dumps({"name": "Web2"}))
 
         # 7) settings: default quando righe assenti = yes
         r, _ = run(state, svcs, conf, "settings")
