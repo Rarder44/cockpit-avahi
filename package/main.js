@@ -30,14 +30,18 @@ function api(cmd, args) {
         argv.push(JSON.stringify(args));
     return new Promise((resolve, reject) => {
         let out = "";
+        let errOut = "";
         const proc = cockpit.spawn(argv, { superuser: "require" });
         proc.onmessage = (msg) => { out += msg; };
-        proc.onmessageerror = (msg) => { out += msg; };
+        // stderr non va mescolato all'output JSON: romperebbe il JSON.parse.
+        proc.onmessageerror = (msg) => { errOut += msg; };
         proc.then(() => {
             try {
                 resolve(JSON.parse(out));
             } catch (e) {
-                reject(new Error("invalid response from backend: " + out));
+                const raw = out.trim() ? out.trim().slice(0, 300) : "(empty)";
+                const rawErr = errOut.trim() ? " | stderr: " + errOut.trim().slice(0, 300) : "";
+                reject(new Error("invalid response from backend: " + raw + rawErr));
             }
         }).catch((e) => reject(e));
     });
