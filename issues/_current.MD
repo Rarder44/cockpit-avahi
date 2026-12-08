@@ -1,1 +1,1 @@
-(nessuna — issue 35 completata: campo unico name + suffisso .local fisso)
+(nessuna — issue 36 completata: icona GitHub in header)

@@ -134,6 +134,10 @@ html.pf-v6-theme-dark { color-scheme: dark; }
 .btn.icon { padding: 5px 8px; line-height: 0; }   /* icone inline (issue 29) */
 .btn.icon svg { display: block; }
 .btn:disabled { opacity: 0.5; cursor: default; }
+/* Issue 36: il link GitHub dell'header usa .btn ma è un <a> */
+a.btn { text-decoration: none; color: inherit; }
+/* ...e sta in alto a destra: il margine automatico lo sposta in fondo */
+.page-head #btn-github { margin-left: auto; }
 
 /* Card / form */
 .card {
