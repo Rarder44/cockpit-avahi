@@ -42,6 +42,34 @@
 - /etc/avahi/hosts: si gestiscono SOLO le righe di nostra proprietà, per
   MATCH ESATTO (`"<ip> <name.domain>"` come in state); le altre righe del
   file (manuali, altri pacchetti) non si toccano mai (issue 20).
+- **Le regex di parse devono accettare TUTTO ciò che validate_entry
+  scrive** (issue 34): gli underscore nel nome erano leciti al save
+  (NAME_RE) ma `HOSTS_NAME_RE` li scartava al parse → riga hosts scritta
+  ma entry invisibile in `list` ("sparita"). Se cambi una delle regex
+  (NAME_RE/DOMAIN_RE/HOSTS_NAME_RE), ricontrolla tutte e gira il
+  round-trip save→list nel test. Gli underscore SONO leciti per avahi
+  (avahi_normalize_name li tratta come caratteri "proper": dominio e nome
+  li accettano) — il vecchio rifiuto nel campo Domain era un errore.
+- **Nomi multi-label (pippo.test.local) e client Linux** (issue 34):
+  avahi-daemon li pubblica senza problemi (avahi_is_valid_fqdn = ≥2 label,
+  nessun limite). Ma nss-mdns SENZA /etc/mdns.allow risolve solo nomi con
+  ESATTAMENTE 2 label che finiscono in .local (verify_name_allowed,
+  src/util.c: `label_count == 2`) → `ping pippo.test.local` fallisce anche
+  se la pubblicazione funziona. "Non funziona" su questi nomi = quasi
+  sempre il client: verificare con `avahi-resolve-host-name -4 <nome>`
+  (bypassa nss) e col journal `Static host name "..." successfully
+  established`. Fix client: il modulo DEFAULT è `mdns4_minimal`, che NON
+  legge mai /etc/mdns.allow e passa a mDNS solo i nomi di ESATTAMENTE
+  2 label finiti in .local (nss.c: `#ifndef MDNS_MINIMAL`) → per i
+  multi-label serve `mdns4` (non minimal) in nsswitch.conf + /etc/mdns.allow
+  con `local.` dentro. I nomi a UN solo label ("test") non riguardano
+  mDNS: li risolve LLMNR/NetBIOS solo se è l'hostname vero della macchina.
+- **NAME_RE accetta ora i punti** (issue 35): dalla UI il campo nome e' la
+  parte variabile del nome completo (suffisso ".local" fisso), quindi puo'
+  essere multi-label ("test.a.b") e ha la stessa forma dei label di
+  DOMAIN_RE. La UI manda sempre domain="local" e toglie un eventuale
+  ".local" digitato dall'utente (no "test.local.local"). Le entry legacy
+  con dominio non-local, se editate dalla UI, diventano .local (accettato).
 - cockpit.spawn superuser: la prima operazione mostra la dialog polkit;
   se l'utente non può fare root, la promise rejecta con access-denied
   → mostrare messaggio chiaro.

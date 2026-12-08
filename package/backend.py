@@ -60,9 +60,15 @@ HOSTS_MARKER = "#cockpit-avahi-noreverse"
 VERSION = "dev"
 UPDATE_REPO = ""
 
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$")
-DOMAIN_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
-                       r"(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
+# Issue 35: il campo name della UI e' la parte variabile del nome completo
+# (il suffisso .local e' fisso): puo' quindi avere PUNTI (test.a.b). Stesse
+# regole dei label di DOMAIN_RE: prima char alfanumerica, poi alfanumerici/_- .
+NAME_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9_-]{0,61}[A-Za-z0-9])?"
+                     r"(\.[A-Za-z0-9]([A-Za-z0-9_-]{0,61}[A-Za-z0-9])?)*$")
+# L'underscore è lecito (avahi: avahi_normalize_name lo tratta come carattere
+# "proper", issue 34): prima char alfanumerica, poi alfanumerici/_- .
+DOMAIN_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9_-]{0,61}[A-Za-z0-9])?"
+                       r"(\.[A-Za-z0-9]([A-Za-z0-9_-]{0,61}[A-Za-z0-9])?)*$")
 TYPE_RE = re.compile(r"^_[a-z0-9-]+\._(tcp|udp)$")
 # Sintassi [server] di avahi-daemon.conf — ESATTA, da fonti avahi (issue 17/19):
 # ini-file-parser.c: trim SOLO " \t" a sinistra della riga; chiave = testo fino
@@ -124,8 +130,11 @@ def run_systemctl(args):
 # + i nostri .service (type/port/txt). Cosa c'è nei file = cosa si vede
 # in tabella = cosa pubblica avahi.
 
-HOSTS_NAME_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?"
-                           r"(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$")
+# NB: deve accettare TUTTO ciò che validate_entry scrive (issue 34: gli
+# underscore nel nome erano salvati ma poi scartati dal parse → entry
+# "sparite" dalla lista). Prima char alfanumerica, poi alfanumerici/_- .
+HOSTS_NAME_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?"
+                           r"(\.[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$")
 
 
 def _is_ip(tok):
@@ -384,14 +393,14 @@ def validate_entry(name, domain, ip, service_type, port, txt, noreverse=False):
     # (issue 25): senza type né IP non c'è NIENTE da scrivere su disco,
     # quindi entry name-only = rifiutato (era il "segnaposto" del vecchio
     # stato json, issue 21).
-    if not isinstance(name, str) or not NAME_RE.match(name):
-        return err("Invalid name: 1-63 characters, alphanumeric, dash or underscore "
-                   "(no dots: the domain has its own field).")
+    if not isinstance(name, str) or not NAME_RE.match(name) or len(name) > 253:
+        return err("Invalid name: letters, digits, dashes, underscores and dots only "
+                   "(e.g. webserver, test.a.b). The .local suffix is added automatically.")
     if domain is None or not isinstance(domain, str):
         domain = "local"
     domain = domain.strip().lower()
     if not DOMAIN_RE.match(domain) or len(domain) > 253:
-        return err("Invalid domain: letters, digits, dashes and dots only "
+        return err("Invalid domain: letters, digits, dashes, underscores and dots only "
                    "(e.g. local, corp, example.net). Empty = local.")
     if ip is not None:
         if not isinstance(ip, str):

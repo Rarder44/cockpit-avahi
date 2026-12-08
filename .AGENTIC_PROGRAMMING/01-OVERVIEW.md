@@ -5,9 +5,12 @@ Cockpit addon (package) per gestire **avahi-daemon** (mDNS/DNS-SD) dal web.
 ## Cosa fa
 
 - Pagina **mDNS**: elenco/creazione/eliminazione di servizi mDNS (type, name,
-  port, TXT records) pubblicati da avahi. I file avahi sono lo stato (issue
-  25): la tabella è il parse di `/etc/avahi/hosts` (righe `IP nome`) + dei
-  file XML `/etc/avahi/services/cockpit-avahi-<slug>.service` (type/port/TXT).
+  port, TXT records) pubblicati da avahi. Il form ha un CAMPO UNICO per il
+  nome con suffisso fisso non editabile ".local" (issue 35): l'utente scrive
+  solo la parte variabile (anche multi-label, es. test.a.b) e il nome
+  completo pubblicato è sempre `<campo>.local`. I file avahi sono lo stato
+  (issue 25): la tabella è il parse di `/etc/avahi/hosts` (righe `IP nome`) +
+  dei file XML `/etc/avahi/services/cockpit-avahi-<slug>.service` (type/port/TXT).
 - Pagina **Settings**: `enable-ipv4` / `enable-ipv6` in
   `/etc/avahi/avahi-daemon.conf` (sezione `[server]`), con restart di avahi.
 - **Auto-update**: all'apertura della pagina il backend confronta la versione

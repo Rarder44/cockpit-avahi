@@ -226,11 +226,43 @@ def main():
         check("domain-list", len(tc) == 1 and tc[0]["domain"] == "corp", str(r))
         r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "test.corp"}))
         check("domain-remove", r["ok"] and "test.corp" not in open(HOSTS).read())
-        # validazioni: nome con punto rifiutato, dominio con underscore rifiutato
-        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "a.b"}))
+        # validazioni: nome con caratteri davvero invalidi rifiutato (punti
+        # e underscore sono invece leciti: issue 34/35)
+        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "a b"}))
         check("domain-badname", not r["ok"], str(r))
-        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "x", "domain": "bad_domain"}))
+        r, _ = run(state, svcs, conf, "save", json.dumps({"name": "x", "domain": "bad domain"}))
         check("domain-baddomain", not r["ok"], str(r))
+
+        # 6i2b) issue 35: nome multi-label (la UI manda name=test.a.b,
+        # domain=local) → nome completo test.a.b.local su hosts e list.
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "web.a.b", "domain": "local", "ip": "192.168.1.88"}))
+        check("multilabel-save", r["ok"], str(r))
+        check("multilabel-hosts-line",
+              "192.168.1.88 web.a.b.local" in open(HOSTS).read(), open(HOSTS).read())
+        r, _ = run(state, svcs, conf, "list")
+        m = [s for s in r["services"] if s["name"] == "web.a.b.local"]
+        check("multilabel-list", len(m) == 1 and m[0]["ip"] == "192.168.1.88", str(r))
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "web.a.b.local"}))
+        check("multilabel-remove",
+              r["ok"] and "web.a.b.local" not in open(HOSTS).read())
+
+        # 6i2) issue 34: underscore nel nome e nel dominio → salvati E
+        # rilette da list (prima: la riga hosts con '_' era scritta ma il
+        # parse la scartava → entry "sparita" dalla lista).
+        r, _ = run(state, svcs, conf, "save", json.dumps(
+            {"name": "my_host", "domain": "my_net", "ip": "192.168.1.77"}))
+        check("underscore-save", r["ok"], str(r))
+        check("underscore-hosts-line",
+              "192.168.1.77 my_host.my_net" in open(HOSTS).read(), open(HOSTS).read())
+        r, _ = run(state, svcs, conf, "list")
+        u = [s for s in r["services"] if s["name"] == "my_host.my_net"]
+        check("underscore-list",
+              len(u) == 1 and u[0]["ip"] == "192.168.1.77" and u[0]["domain"] == "my_net",
+              str(r))
+        r, _ = run(state, svcs, conf, "remove", json.dumps({"name": "my_host.my_net"}))
+        check("underscore-remove",
+              r["ok"] and "my_host.my_net" not in open(HOSTS).read())
 
         # 6j) issue 25: scenario esatto dell'utente — hosts editato a mano
         # con 4 righe (una per dominio diverso) → list mostra TUTTE e 4,

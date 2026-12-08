@@ -1,1 +1,1 @@
-(nessuna — issue 33 completata: autore commit corretto in tutta la storia)
+(nessuna — issue 35 completata: campo unico name + suffisso .local fisso)

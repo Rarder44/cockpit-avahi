@@ -156,19 +156,18 @@ function serviceForm() {
     const selType = curType && !COMMON_TYPES.includes(curType) ? "__custom__" : (curType || "");
     const typeOpts = `<option value="" ${selType === "" ? "selected" : ""}>-</option>` +
         COMMON_TYPES.map(t => `<option value="${t}" ${selType === t ? "selected" : ""}>${t}</option>`).join("");
-    const shortName = e ? e.name.split(".")[0] : "";
+    // Issue 35: campo unico — la parte variabile del nome (il suffisso .local
+    // è fisso, fuori dall'input). In edit: il nome completo meno il .local.
+    const shortName = e ? (e.name.toLowerCase().endsWith(".local") ? e.name.slice(0, -6) : e.name) : "";
     return `<div class="card form-card">
         <h3>${e ? "Edit service" : "New mDNS service"}</h3>
-        <div class="row2">
-            <label>Name
-                <input id="f-name" type="text" placeholder="e.g. Webserver" maxlength="63"
+        <label>Name <span class="muted">(the name always ends in .local — added automatically)</span>
+            <span class="name-suffix">
+                <input id="f-name" type="text" placeholder="e.g. webserver, or test.a.b" maxlength="247"
                     value="${esc(shortName)}" />
-            </label>
-            <label>Domain <span class="muted">(default: local)</span>
-                <input id="f-domain" type="text" placeholder="local" maxlength="253"
-                    value="${esc(e ? e.domain : "local")}" />
-            </label>
-        </div>
+                <span class="suffix">.local</span>
+            </span>
+        </label>
         <label>IP address <span class="muted">(optional — empty: this machine)</span>
             <input id="f-ip" type="text" placeholder="e.g. 192.168.1.50"
                 value="${esc(e && e.ip ? e.ip : "")}" />
@@ -348,12 +347,18 @@ function formValue() {
     const txt = type
         ? document.getElementById("f-txt").value.split("\n").map(l => l.trim()).filter(l => l.length > 0)
         : [];
+    // Issue 35: il campo è la parte variabile; il dominio è sempre "local".
+    // Se l'utente ha digitato comunque un ".local" finale lo togliamo (no
+    // "test.local.local").
+    let nameRaw = document.getElementById("f-name").value.trim();
+    if (/\.local$/i.test(nameRaw))
+        nameRaw = nameRaw.slice(0, -6);
     return {
         // old = chiave al momento dell'apertura del form: il backend la usa
         // per il rename (issue 31); in add è null e viene ignorata.
         old: editing,
-        name: document.getElementById("f-name").value.trim(),
-        domain: document.getElementById("f-domain").value.trim() || "local",
+        name: nameRaw,
+        domain: "local",
         ip: document.getElementById("f-ip").value.trim() || null,
         type,
         port: type && portRaw !== "" ? parseInt(portRaw, 10) : null,
