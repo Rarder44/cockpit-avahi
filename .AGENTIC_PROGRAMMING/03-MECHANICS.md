@@ -51,12 +51,18 @@
   (commento), la leggiamo noi per il publisher. La pubblica invece la unit
   `cockpit-avahi-noreverse` (oneshot, RemainAfterExit, **PartOf=
   avahi-daemon**: al boot dopo il daemon, stop/restart propagati) che
-  esegue `publish-noreverse.sh`: un `avahi-publish-address -R <nome> <ip>`
-  in BACKGROUND per riga marcata (processi paralleli, vivono nel cgroup
-  della unit, muoiono al suo stop). `save`/`remove` riavviano la unit se
-  il set no-reverse cambia (`sync_publisher`). `list` per le entry -R NON
+  esegue `publish-noreverse.sh`: per riga marcata un **loop wrapper** in
+  BACKGROUND (`publish_loop`) che lancia `avahi-publish-address -R <nome>
+  <ip>` e lo **rilancia se muore** (RETRY_DELAY=5s, log "exited, retrying"
+  nel journal; issue 37 — prima il processo morto restava morto fino al
+  restart manuale della unit). I wrapper vivono nel cgroup della unit,
+  muoiono al suo stop. `save`/`remove` riavviano la unit se il set
+  no-reverse cambia (`sync_publisher`): il confronto è sulla mappa
+  completa {nome: ip}, non sui soli nomi (issue 37: cambiando solo l'IP
+  la unit va riavviata comunque). `list` per le entry -R NON
   mostra le collisioni del daemon (sono ATTESE: il daemon perde sempre
-  sul nome) ma l'errore dal journal della unit (collision/FAILED) o
+  sul nome) ma l'errore dal journal della unit (collision/FAILED — le righe
+  "exited, retrying" del wrapper NON matchano questo filtro) o
   "publisher not running" se il processo `avahi-publish-address -R` (cmdline
   esatta, pgrep -fx) non gira. UI: badge "-R" nella riga della tabella.
 - Conf: `/etc/avahi/avahi-daemon.conf` [server] `use-ipv4=`/`use-ipv6=`

@@ -1,1 +1,1 @@
-(nessuna — issue 36 completata: icona GitHub in header)
+(nessuna — issue 37 completata: publisher -R auto-riavviante)

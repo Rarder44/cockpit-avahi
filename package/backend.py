@@ -280,13 +280,15 @@ def publisher_entries():
 
 
 def sync_publisher(prev_nr):
-    # Il set no-reverse è cambiato → riavvia la unit publisher: i processi
-    # vecchi muoiono col cgroup della unit, i nuovi ripartono in parallelo.
+    # Il set no-reverse {nome: ip} è cambiato → riavvia la unit publisher:
+    # i processi vecchi muoiono col cgroup della unit, i nuovi ripartono
+    # in parallelo. Confronto sulla mappa intera, NON sui soli nomi
+    # (issue 37): cambiando solo l'IP la unit va riavviata comunque.
     # La unit è PartOf di avahi-daemon: segue i suoi stop/restart da sola.
     if NO_SYSTEMCTL:
         return None
-    now_nr = set(publisher_entries())
-    if now_nr == set(prev_nr):
+    now_nr = publisher_entries()
+    if now_nr == prev_nr:
         return None
     c, _ = run_systemctl(["is-active", PUB_UNIT])
     verb = "restart" if c == 0 else "start"

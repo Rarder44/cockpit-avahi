@@ -3,15 +3,18 @@
 # avahi-publish-address -R (no PTR, no collision check inverso — issue 28).
 # Chiamato da systemd come ExecStart di cockpit-avahi-noreverse.service
 # (oneshot, RemainAfterExit, PartOf=avahi-daemon: segue il daemon).
-# Ogni entry = un processo in BACKGROUND: vivono in parallelo, dentro il
-# cgroup della unit → muoiono tutti allo stop/restart della unit e i nuovi
-# ripartono da soli (PartOf). Log: journal di questa unit (stdout/stderr);
-# i processi avahi-publish-address loggano lì pure da soli.
-# Sempre exit 0 (best effort: gli errori per entry sono nel journal).
+# Ogni entry = un loop wrapper in BACKGROUND (issue 37) che rilancia
+# avahi-publish-address se il processo muore (flap di rete, collisione,
+# ecc.): prima non c'era watchdog e una volta morto restava morto.
+# I wrapper vivono nel cgroup della unit → muoiono tutti allo stop/restart
+# della unit e i nuovi ripartono da soli (PartOf). Log: journal di questa
+# unit (stdout/stderr); i processi avahi-publish-address loggano lì pure
+# da soli. Sempre exit 0 (best effort: gli errori per entry sono nel journal).
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH
 HOSTS=${AVAHI_COCKPIT_HOSTS:-/etc/avahi/hosts}
 MARKER="#cockpit-avahi-noreverse"
 TAG="cockpit-avahi-noreverse"
+RETRY_DELAY=5   # secondi tra un avvio e l'altro del processo -R (issue 37)
 
 if [ ! -r "$HOSTS" ]; then
     echo "$TAG: hosts file $HOSTS missing, nothing to do"
@@ -37,7 +40,21 @@ ip_ok() {
     return 0
 }
 
-declare -A pids
+# $1=nome $2=ip: lancia avahi-publish-address e lo rilancia se muore.
+# Un exit pulito (rc=0) succede solo se il client viene disconnect dal
+# daemon: in ogni caso si riprova sempre, con un ritardo fisso per non
+# spammare il journal in caso di errore permanente (es. collisione).
+publish_loop() {
+    local name=$1 ip=$2 rc
+    while :; do
+        avahi-publish-address -R "$name" "$ip"
+        rc=$?
+        echo "$TAG: $name exited (rc=$rc), retrying in ${RETRY_DELAY}s"
+        sleep "$RETRY_DELAY"
+    done
+}
+
+entries_list=()   # "nome|pid" dei wrapper (lista: i nomi duplicati non si sovrascrivono)
 count=0
 while IFS= read -r line; do
     # riga: "#cockpit-avahi-noreverse IP nome" (commento per avahi) → tolto
@@ -53,8 +70,8 @@ while IFS= read -r line; do
         echo "$TAG: not 'IP name' (skipped): $line"
         continue
     fi
-    avahi-publish-address -R "$name" "$ip" &
-    pids[$name]=$!
+    publish_loop "$name" "$ip" &
+    entries_list+=("$name|$!")
     count=$((count + 1))
 done < <(grep -F "$MARKER" "$HOSTS" 2>/dev/null)
 
@@ -63,13 +80,13 @@ if [ "$count" -eq 0 ]; then
     exit 0
 fi
 
-sleep 2   # lascia partire i processi e beccare chi muore all'avvio (es. collision reale)
-for name in "${!pids[@]}"; do
-    pid=${pids[$name]}
+sleep 2   # lascia partire i wrapper e beccare chi muore all'avvio (es. syntax error)
+for e in "${entries_list[@]}"; do
+    name=${e%%|*}; pid=${e##*|}
     if kill -0 "$pid" 2>/dev/null; then
-        echo "$TAG: OK $name (pid $pid)"
+        echo "$TAG: OK $name (wrapper pid $pid)"
     else
-        echo "$TAG: FAILED $name (process exited at startup, see journal above)"
+        echo "$TAG: FAILED $name (wrapper exited at startup, see journal above)"
     fi
 done
 exit 0

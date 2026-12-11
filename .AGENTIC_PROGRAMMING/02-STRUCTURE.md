@@ -16,7 +16,7 @@ Repo GitHub: https://github.com/Rarder44/cockpit-avahi · Token auth: `.creds/gi
 | `package/restore-files.sh` | Wrapper: `exec python3 .../backend.py restore-files` (SOLO file, no systemctl; ExecStartPost di avahi-daemon — issue 18) |
 | `units/cockpit-avahi-restore.service` | Oneshot restore, al boot dopo avahi |
 | `units/cockpit-avahi-noreverse.service` | Oneshot RemainAfterExit, **PartOf=avahi-daemon**: avvia publish-noreverse.sh dopo il daemon e segue i suoi stop/restart (issue 28) |
-| `package/publish-noreverse.sh` | Publisher no-reverse: legge le righe marcate `#cockpit-avahi-noreverse` in /etc/avahi/hosts e lancia un `avahi-publish-address -R nome ip` in background per riga; dopo 2s loggia OK/FAILED per entry; exit sempre 0 (best effort, errori nel journal) |
+| `package/publish-noreverse.sh` | Publisher no-reverse: legge le righe marcate `#cockpit-avahi-noreverse` in /etc/avahi/hosts e per riga lancia in background un loop wrapper (`publish_loop`, issue 37) che tiene vivo `avahi-publish-address -R nome ip` e lo rilancia se muore (RETRY_DELAY=5s); dopo 2s loggia OK/FAILED per wrapper; exit sempre 0 (best effort, errori nel journal) |
 | `units/avahi-daemon.service.d/cockpit-avahi.conf` | Drop-in: ExecStartPost = restore-files.sh |
 | `dist/install.sh` | Installer PURO (stabile tra release: cambia solo la riga VERSION/REPO): scarica lo zip della stessa release da GitHub e lo installa. Generato da tools/generate_install.sh |
 | `dist/cockpit-avahi-v<ver>.zip` | Tutti i file installabili (package/*, units/*) con backend.py iniettato; anche per l'installazione manuale (README). Generato da tools/generate_install.sh |
