@@ -630,11 +630,18 @@ def cmd_list():
     services = []
     for e in entries:
         name = e["name"]
+        # pub_alive: stato del processo -R per il pallino del badge (issue 38).
+        # null = non verificabile (non -R, o entry -R senza IP) → nessun pallino.
+        pub_alive = None
         if e["noreverse"]:
             error = nr_errors.get(name)
-            if error is None and e["ip"] and not publisher_alive(name, e["ip"]):
-                error = (f"no-reverse publisher not running "
-                         f"(journalctl -u {PUB_UNIT})")
+            if e["ip"]:
+                pub_alive = publisher_alive(name, e["ip"])
+                if error is None and not pub_alive:
+                    error = (f"no-reverse publisher not running "
+                             f"(journalctl -u {PUB_UNIT})")
+            else:
+                error = nr_errors.get(name)   # niente pgrep senza IP
         else:
             error = pub_errors.get(name)
         services.append({
@@ -644,6 +651,7 @@ def cmd_list():
             "port": e["port"], "txt": e["txt"] or [],
             "error": error,
             "noreverse": e["noreverse"],
+            "pub_alive": pub_alive,
             "file": slug(name),
         })
     return ok(services=services, avahi=avahi_status())

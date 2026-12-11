@@ -1,1 +1,1 @@
-(nessuna — issue 37 completata: publisher -R auto-riavviante)
+(nessuna — issue 38 completata: pallino di stato badge -R)

@@ -64,7 +64,10 @@
   sul nome) ma l'errore dal journal della unit (collision/FAILED — le righe
   "exited, retrying" del wrapper NON matchano questo filtro) o
   "publisher not running" se il processo `avahi-publish-address -R` (cmdline
-  esatta, pgrep -fx) non gira. UI: badge "-R" nella riga della tabella.
+  esatta, pgrep -fx) non gira. UI: badge "-R" nella riga della tabella +
+  pallino di stato accanto (issue 38): campo `pub_alive` di `list`
+  (true/false dal pgrep, null se non -R o senza IP) → `.dot.ok` verde /
+  `.dot.ko` rosso; aggiornato a ogni refresh/caricamento pagina.
 - Conf: `/etc/avahi/avahi-daemon.conf` [server] `use-ipv4=`/`use-ipv6=`
   (default implicito: yes). Modifica riga-per-riga, preserva il resto.
   - [publish] `enable-wide-area=` (default implicito: NO, issue 27 —

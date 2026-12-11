@@ -420,6 +420,12 @@ def main():
         check("noreverse-list", r["ok"] and len(e) == 1
               and e[0]["noreverse"] is True and e[0]["ip"] == "192.168.1.50",
               str(r))
+        # issue 38: pub_alive per il pallino del badge -R (sandbox senza
+        # systemctl: publisher_alive → True per le -R con IP, None per le altre)
+        check("noreverse-pub-alive", e[0].get("pub_alive") is True, str(r))
+        check("plain-no-pub-alive",
+              all(s.get("pub_alive") is None for s in r["services"]
+                  if not s["noreverse"]), str(r["services"]))
         check("noreverse-no-marker-name",
               not any("#" in s["name"] for s in r["services"]), str(r["services"]))
         r, _ = run(state, svcs, conf, "save",

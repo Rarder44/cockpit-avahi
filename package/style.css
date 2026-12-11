@@ -83,6 +83,11 @@ html.pf-v6-theme-dark { color-scheme: dark; }
 
 /* Variante badge grigia (issue 28): entry "-R" pubblicata dal publisher, non dal daemon */
 .badge.nr { background: #e8eaed; color: #444; }
+/* Pallino di stato del publisher -R accanto al badge (issue 38) */
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+       vertical-align: middle; }
+.dot.ok { background: #2ca44c; }
+.dot.ko { background: #d33; }
 .ico-warn { color: var(--danger); }   /* icona ⚠ (main.js) */
 
 .badge {

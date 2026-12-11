@@ -211,7 +211,7 @@ function servicesTable() {
         return `<p class="empty">No mDNS services defined.</p>`;
     const rows = services.map(s => `
         <tr>
-            <td>${s.error ? `<span title="${esc(s.error)}" class="ico-warn">&#9888; </span>` : ""}${esc(s.name)}${s.noreverse ? ` <span class="badge nr" title="No reverse: published by the cockpit-avahi-noreverse service (avahi-publish-address -R), not by avahi-daemon">-R</span>` : ""}</td>
+            <td>${s.error ? `<span title="${esc(s.error)}" class="ico-warn">&#9888; </span>` : ""}${esc(s.name)}${s.noreverse ? ` <span class="badge nr" title="No reverse: published by the cockpit-avahi-noreverse service (avahi-publish-address -R), not by avahi-daemon">-R</span>` : ""}${s.pub_alive != null ? ` <span class="dot ${s.pub_alive ? "ok" : "ko"}" title="${s.pub_alive ? "Publisher -R process is running" : "Publisher -R process NOT running (restart the cockpit-avahi-noreverse service)"}"></span>` : ""}</td>
             <td>${s.ip ? esc(s.ip) : "<i>—</i>"}</td>
             <td>${s.type ? esc(s.type) : "<i>—</i>"}</td>
             <td>${s.port != null ? esc(s.port) : "<i>—</i>"}</td>
